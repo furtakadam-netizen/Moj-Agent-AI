@@ -72,6 +72,14 @@ function humanPolicyGrant() {
   return policy.grant;
 }
 
+test("unknown action is denied by default", () => {
+  const policy = evaluateActionPolicy(`unknown.${randomUUID()}`);
+  assert.deepEqual(policy, {
+    decision: "deny",
+    reason: "Brak jawnej zgody polityki dla tej akcji.",
+  });
+});
+
 after(async () => {
   for (const key of keys) {
     await db.delete(agentTasks).where(eq(agentTasks.idempotencyKey, key));
@@ -591,6 +599,46 @@ test("human decision replay is idempotent and cannot be rebound", async () => {
       actionId: other.id,
     }),
   );
+  const decisions = await db
+    .select()
+    .from(humanActionDecisions)
+    .where(eq(humanActionDecisions.idempotencyKey, decisionKey));
+  assert.equal(decisions.length, 1);
+});
+
+test("concurrent replay returns the same persisted human decision", async () => {
+  const action = await createActionAwaitingHuman(`test-${randomUUID()}`);
+  const decisionKey = `decision-${randomUUID()}`;
+  const first = await submitHumanDecision({
+    policyGrant: humanPolicyGrant(),
+    actionId: action.id,
+    idempotencyKey: decisionKey,
+    decision: "DEFER",
+    ttlMs: 60_000,
+  });
+
+  const [replayA, replayB] = await Promise.all([
+    submitHumanDecision({
+      policyGrant: humanPolicyGrant(),
+      actionId: action.id,
+      idempotencyKey: decisionKey,
+      decision: "DEFER",
+      ttlMs: 60_000,
+    }),
+    submitHumanDecision({
+      policyGrant: humanPolicyGrant(),
+      actionId: action.id,
+      idempotencyKey: decisionKey,
+      decision: "DEFER",
+      ttlMs: 60_000,
+    }),
+  ]);
+
+  assert.equal(replayA.replayed, true);
+  assert.equal(replayB.replayed, true);
+  assert.equal(replayA.decision.id, first.decision.id);
+  assert.equal(replayB.decision.id, first.decision.id);
+
   const decisions = await db
     .select()
     .from(humanActionDecisions)
