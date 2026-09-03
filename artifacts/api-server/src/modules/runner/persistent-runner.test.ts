@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { after, test } from "node:test";
@@ -198,8 +199,8 @@ test("production code cannot bypass the Action Gateway", () => {
   const gatewayPath = "modules/actions/action-gateway.ts";
   const internalPaths = new Set([
     gatewayPath,
-    "modules/agent/service.ts",
     "modules/runner/persistent-runner.ts",
+    "modules/verification/agent-message-verifier.ts",
   ]);
   const violations: string[] = [];
 
@@ -215,7 +216,16 @@ test("production code cannot bypass the Action Gateway", () => {
       const sourcePath = relative(sourceRoot, path);
       if (internalPaths.has(sourcePath)) continue;
       const source = readFileSync(path, "utf8");
-      if (/\b(runPersistentAction|handleAgentMessage)\b/.test(source)) {
+       const importsRunner =
+         /import(?!\s+type\b)[\s\S]*?from\s+["'][^"']*runner\/persistent-runner["']/.test(
+           source,
+         );
+       const importsExecutor =
+         /import(?!\s+type\b)[\s\S]*?from\s+["'][^"']*agent\/service["']/.test(source);
+       const callsInternal =
+         /\b(runPersistentAction|handleAgentMessage)\s*\(/.test(source) &&
+         sourcePath !== "modules/agent/service.ts";
+       if (importsRunner || importsExecutor || callsInternal) {
         violations.push(sourcePath);
       }
     }
@@ -227,6 +237,50 @@ test("production code cannot bypass the Action Gateway", () => {
     [],
     `Action Gateway bypass detected in: ${violations.join(", ")}`,
   );
+});
+
+test("database rejects completed actions without verified evidence", async () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+  const [task] = await db.insert(agentTasks).values({ idempotencyKey: key }).returning();
+  assert.ok(task);
+
+  await assert.rejects(
+    db.insert(agentActions).values({
+      taskId: task.id,
+      name: "test.action",
+      idempotencyKey: key,
+      status: "completed",
+      result: { value: "bypass" },
+      verificationStatus: "not_run",
+    }),
+  );
+});
+
+test("a fresh process replays only the persisted verified result after restart", () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+  const helper = join(process.cwd(), "node_modules/.cache/restart-helper.cjs");
+
+  const first = spawnSync(process.execPath, [helper, key, "execute"], {
+    encoding: "utf8",
+    env: process.env,
+  });
+  assert.equal(first.status, 0, first.stderr);
+  assert.deepEqual(JSON.parse(first.stdout.trim()), {
+    replayed: false,
+    result: { value: "before-restart" },
+  });
+
+  const second = spawnSync(process.execPath, [helper, key, "replay"], {
+    encoding: "utf8",
+    env: process.env,
+  });
+  assert.equal(second.status, 0, second.stderr);
+  assert.deepEqual(JSON.parse(second.stdout.trim()), {
+    replayed: true,
+    result: { value: "before-restart" },
+  });
 });
 
 test("Action Gateway rejects a forged policy grant", async () => {

@@ -204,13 +204,24 @@ export async function runPersistentAction<T, E>(
       .where(eq(agentActions.idempotencyKey, idempotencyKey))
       .limit(1);
 
-    if (existing?.status === "completed") {
+    if (
+      existing?.status === "completed" &&
+      existing.verificationStatus === "verified" &&
+      existing.evidence !== null &&
+      existing.result !== null
+    ) {
       return {
         taskId: task.id,
         actionId: existing.id,
         result: existing.result as T,
         replayed: true,
       };
+    }
+
+    if (existing?.status === "completed") {
+      throw new VerificationFailedError(
+        "Persisted completed action is missing verified evidence",
+      );
     }
 
     await sleep(waitMs);

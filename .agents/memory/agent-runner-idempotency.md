@@ -25,4 +25,4 @@ Action może otrzymać status `completed` dopiero po zapisaniu obiektywnego dowo
 
 **Why:** Sam sukces wykonawcy nie dowodzi poprawności rezultatu; trwały runner musi odróżniać wykonanie od potwierdzonego wykonania.
 
-**How to apply:** Każdy typ akcji dostarcza generator dowodu i niezależny weryfikator. Rekord przechowuje evidence, status oraz błąd weryfikacji; finalizacja nadal wymaga aktualnego fencing tokenu.
+**How to apply:** Każdy typ akcji dostarcza generator dowodu i niezależny weryfikator. PostgreSQL musi wymuszać, że `completed` ma jednocześnie `verified`, niepusty evidence i wynik; replay ponownie sprawdza ten invariant. Finalizacja nadal wymaga aktualnego fencing tokenu.

@@ -1,4 +1,5 @@
 import {
+  check,
   index,
   integer,
   jsonb,
@@ -8,6 +9,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 export const agentTasks = pgTable(
   "agent_tasks",
@@ -43,5 +45,9 @@ export const agentActions = pgTable(
   (table) => [
     uniqueIndex("agent_actions_idempotency_key_uidx").on(table.idempotencyKey),
     index("agent_actions_task_id_idx").on(table.taskId),
+    check(
+      "agent_actions_completed_requires_verified_evidence",
+      sql`${table.status} <> 'completed' OR (${table.verificationStatus} = 'verified' AND ${table.evidence} IS NOT NULL AND ${table.result} IS NOT NULL)`,
+    ),
   ],
 );
