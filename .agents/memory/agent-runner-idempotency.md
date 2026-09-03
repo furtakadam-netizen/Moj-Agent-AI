@@ -32,3 +32,9 @@ Po nieudanej weryfikacji correction policy wybiera jawnie jedną z pięciu strat
 **Why:** Automatyczne ponawianie bez klasyfikacji błędu może powtarzać trwały błąd, a reset licznika po restarcie prowadzi do nieskończonych wykonań.
 
 **How to apply:** `RETRY_SAME` wymaga jawnego sygnału weryfikatora, że identyczne wejście może zadziałać. Zmienione wejście i replan są zapisywane przed retry. Osiągnięcie limitu przechodzi fail-closed do `ABORT`.
+
+Human Gateway działa wyłącznie jako moduł backendowy i wymaga niepodrabialnego grantu Policy Engine. Każda decyzja jest związana z konkretnym Action i Task, ma TTL oraz własny klucz idempotencji.
+
+**Why:** Publiczna lub nieskopowana zgoda tworzyłaby obejście Policy/Gateway, a zgoda bez wygaśnięcia mogłaby zostać użyta długo po zmianie kontekstu akcji.
+
+**How to apply:** `APPROVE_ONCE` jest konsumowane atomowo przy claimie. Pozostałe zgody obowiązują tylko wskazaną akcję do wygaśnięcia; replay klucza zwraca tę samą decyzję i nie pozwala przypisać jej innej akcji.

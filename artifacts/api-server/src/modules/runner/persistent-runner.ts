@@ -145,6 +145,11 @@ export async function runPersistentAction<T, E, I = undefined>(
         evidence: null,
         verificationStatus: "not_run",
         verificationError: null,
+        humanDecisionConsumedAt: sql`CASE
+          WHEN ${agentActions.humanDecision} = 'APPROVE_ONCE'
+          THEN ${now}
+          ELSE ${agentActions.humanDecisionConsumedAt}
+        END`,
         updatedAt: now,
       })
       .where(
@@ -155,6 +160,16 @@ export async function runPersistentAction<T, E, I = undefined>(
               inArray(agentActions.status, ["pending", "failed"]),
               sql`${agentActions.attempts} < ${agentActions.maxAttempts}`,
               sql`(${agentActions.correctionStrategy} IS NULL OR ${agentActions.correctionStrategy} NOT IN ('REQUEST_HUMAN', 'ABORT'))`,
+              sql`(
+                ${agentActions.humanDecision} IS NULL OR (
+                  ${agentActions.humanDecision} IN ('APPROVE', 'APPROVE_ONCE', 'APPROVE_FOR_TASK')
+                  AND ${agentActions.humanDecisionExpiresAt} > ${now}
+                  AND (
+                    ${agentActions.humanDecision} <> 'APPROVE_ONCE'
+                    OR ${agentActions.humanDecisionConsumedAt} IS NULL
+                  )
+                )
+              )`,
             ),
             and(
               eq(agentActions.status, "executing"),
@@ -366,6 +381,32 @@ export async function runPersistentAction<T, E, I = undefined>(
     if (existing?.status === "completed") {
       throw new VerificationFailedError(
         "Persisted completed action is missing verified evidence",
+      );
+    }
+
+    if (
+      existing?.status === "failed" &&
+      existing.humanDecision !== null &&
+      existing.humanDecisionExpiresAt !== null &&
+      existing.humanDecisionExpiresAt <= new Date()
+    ) {
+      await db
+        .update(agentActions)
+        .set({
+          correctionStrategy: "REQUEST_HUMAN",
+          error: "Human approval expired",
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(agentActions.id, existing.id),
+            eq(agentActions.status, "failed"),
+            eq(agentActions.humanDecision, existing.humanDecision),
+          ),
+        );
+      throw new CorrectionRequiredError(
+        "REQUEST_HUMAN",
+        "Human approval expired",
       );
     }
 

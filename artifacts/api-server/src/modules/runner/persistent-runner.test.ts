@@ -4,12 +4,23 @@ import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { after, test } from "node:test";
-import { agentActions, agentTasks, db } from "@workspace/db";
+import {
+  agentActions,
+  agentTasks,
+  db,
+  humanActionDecisions,
+} from "@workspace/db";
 import { eq } from "drizzle-orm";
 import {
   executeAgentMessageAction,
   PolicyBypassError,
 } from "../actions/action-gateway";
+import {
+  HumanGatewayBypassError,
+  submitHumanDecision,
+  type HumanDecision,
+} from "../human/human-gateway";
+import { evaluateActionPolicy } from "../policy/policy-engine";
 import {
   CorrectionRequiredError,
   runPersistentAction,
@@ -25,6 +36,41 @@ const verifier: EvidenceVerifier<{ value: string }, { digest: string }> = {
     reason: "digest mismatch",
   }),
 };
+
+async function createActionAwaitingHuman(key: string) {
+  keys.push(key);
+  await assert.rejects(
+    runPersistentAction(
+      key,
+      "test.human",
+      async () => ({ value: "unverified" }),
+      {
+        capture: (result) => ({ digest: result.value }),
+        verify: () => ({ valid: false, reason: "human review required" }),
+      },
+      {
+        maxAttempts: 3,
+        correctionPolicy: {
+          decide: () => ({ strategy: "REQUEST_HUMAN" }),
+        },
+      },
+    ),
+    CorrectionRequiredError,
+  );
+  const [action] = await db
+    .select()
+    .from(agentActions)
+    .where(eq(agentActions.idempotencyKey, key));
+  assert.ok(action);
+  return action;
+}
+
+function humanPolicyGrant() {
+  const policy = evaluateActionPolicy("human.decision");
+  assert.equal(policy.decision, "allow");
+  if (policy.decision !== "allow") throw new Error("Human decision policy denied");
+  return policy.grant;
+}
 
 after(async () => {
   for (const key of keys) {
@@ -404,6 +450,245 @@ test("retry limit is durable and blocks further execution with the same key", as
   assert.equal(action?.attempts, 2);
   assert.equal(action?.maxAttempts, 2);
   assert.equal(action?.correctionStrategy, "ABORT");
+});
+
+for (const decision of [
+  "APPROVE",
+  "REJECT",
+  "APPROVE_ONCE",
+  "APPROVE_FOR_TASK",
+  "DEFER",
+  "CANCEL",
+] as const satisfies readonly HumanDecision[]) {
+  test(`Human Gateway persists scoped ${decision}`, async () => {
+    const key = `test-${randomUUID()}`;
+    const action = await createActionAwaitingHuman(key);
+    const decisionKey = `decision-${randomUUID()}`;
+    const result = await submitHumanDecision({
+      policyGrant: humanPolicyGrant(),
+      actionId: action.id,
+      idempotencyKey: decisionKey,
+      decision,
+      ttlMs: 60_000,
+    });
+
+    assert.equal(result.replayed, false);
+    assert.equal(result.decision.actionId, action.id);
+    assert.equal(result.decision.taskId, action.taskId);
+    assert.equal(
+      result.decision.scope,
+      decision === "APPROVE_ONCE"
+        ? "action_once"
+        : decision === "APPROVE_FOR_TASK"
+          ? "task_action"
+          : "action",
+    );
+
+    const [updated] = await db
+      .select()
+      .from(agentActions)
+      .where(eq(agentActions.id, action.id));
+    assert.equal(
+      updated?.correctionStrategy,
+      decision === "DEFER"
+        ? "REQUEST_HUMAN"
+        : decision === "REJECT" || decision === "CANCEL"
+          ? "ABORT"
+          : "RETRY_SAME",
+    );
+    assert.equal(updated?.humanDecision, decision);
+    assert.ok(updated?.humanDecisionExpiresAt);
+  });
+}
+
+test("APPROVE_ONCE is consumed atomically by one resumed execution", async () => {
+  const key = `test-${randomUUID()}`;
+  const action = await createActionAwaitingHuman(key);
+  await submitHumanDecision({
+    policyGrant: humanPolicyGrant(),
+    actionId: action.id,
+    idempotencyKey: `decision-${randomUUID()}`,
+    decision: "APPROVE_ONCE",
+    ttlMs: 60_000,
+  });
+
+  let executions = 0;
+  const resumed = await runPersistentAction(
+    key,
+    "test.human",
+    async () => {
+      executions += 1;
+      return { value: "verified" };
+    },
+    verifier,
+  );
+  assert.equal(resumed.replayed, false);
+  assert.equal(executions, 1);
+
+  const [completed] = await db
+    .select()
+    .from(agentActions)
+    .where(eq(agentActions.id, action.id));
+  assert.equal(completed?.status, "completed");
+  assert.ok(completed?.humanDecisionConsumedAt);
+});
+
+test("expired approval cannot resume its action", async () => {
+  const key = `test-${randomUUID()}`;
+  const action = await createActionAwaitingHuman(key);
+  await submitHumanDecision({
+    policyGrant: humanPolicyGrant(),
+    actionId: action.id,
+    idempotencyKey: `decision-${randomUUID()}`,
+    decision: "APPROVE",
+    ttlMs: 5,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 15));
+
+  let executions = 0;
+  await assert.rejects(
+    runPersistentAction(
+      key,
+      "test.human",
+      async () => {
+        executions += 1;
+        return { value: "must-not-run" };
+      },
+      verifier,
+    ),
+    (error: unknown) =>
+      error instanceof CorrectionRequiredError &&
+      error.strategy === "REQUEST_HUMAN" &&
+      error.message === "Human approval expired",
+  );
+  assert.equal(executions, 0);
+});
+
+test("human decision replay is idempotent and cannot be rebound", async () => {
+  const action = await createActionAwaitingHuman(`test-${randomUUID()}`);
+  const other = await createActionAwaitingHuman(`test-${randomUUID()}`);
+  const decisionKey = `decision-${randomUUID()}`;
+  const input = {
+    policyGrant: humanPolicyGrant(),
+    actionId: action.id,
+    idempotencyKey: decisionKey,
+    decision: "DEFER" as const,
+    ttlMs: 60_000,
+  };
+  const first = await submitHumanDecision(input);
+  const replay = await submitHumanDecision({
+    ...input,
+    policyGrant: humanPolicyGrant(),
+  });
+  assert.equal(first.replayed, false);
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.decision.id, first.decision.id);
+
+  await assert.rejects(
+    submitHumanDecision({
+      ...input,
+      policyGrant: humanPolicyGrant(),
+      actionId: other.id,
+    }),
+  );
+  const decisions = await db
+    .select()
+    .from(humanActionDecisions)
+    .where(eq(humanActionDecisions.idempotencyKey, decisionKey));
+  assert.equal(decisions.length, 1);
+});
+
+test("approval scoped to one action cannot resume another action", async () => {
+  const approvedKey = `test-${randomUUID()}`;
+  const blockedKey = `test-${randomUUID()}`;
+  const approved = await createActionAwaitingHuman(approvedKey);
+  await createActionAwaitingHuman(blockedKey);
+  await submitHumanDecision({
+    policyGrant: humanPolicyGrant(),
+    actionId: approved.id,
+    idempotencyKey: `decision-${randomUUID()}`,
+    decision: "APPROVE_FOR_TASK",
+    ttlMs: 60_000,
+  });
+
+  let blockedExecutions = 0;
+  await assert.rejects(
+    runPersistentAction(
+      blockedKey,
+      "test.human",
+      async () => {
+        blockedExecutions += 1;
+        return { value: "bypass" };
+      },
+      verifier,
+    ),
+    (error: unknown) =>
+      error instanceof CorrectionRequiredError &&
+      error.strategy === "REQUEST_HUMAN",
+  );
+  assert.equal(blockedExecutions, 0);
+});
+
+test("Human Gateway rejects forged policy grant before database access", async () => {
+  const action = await createActionAwaitingHuman(`test-${randomUUID()}`);
+  const decisionKey = `decision-${randomUUID()}`;
+  await assert.rejects(
+    submitHumanDecision({
+      policyGrant: { actionName: "human.decision" },
+      actionId: action.id,
+      idempotencyKey: decisionKey,
+      decision: "APPROVE",
+      ttlMs: 60_000,
+    }),
+    HumanGatewayBypassError,
+  );
+
+  const decisions = await db
+    .select()
+    .from(humanActionDecisions)
+    .where(eq(humanActionDecisions.idempotencyKey, decisionKey));
+  assert.equal(decisions.length, 0);
+  const [unchanged] = await db
+    .select()
+    .from(agentActions)
+    .where(eq(agentActions.id, action.id));
+  assert.equal(unchanged?.correctionStrategy, "REQUEST_HUMAN");
+});
+
+test("production code cannot bypass the Human Gateway", () => {
+  const sourceRoot = join(process.cwd(), "src");
+  const allowed = new Set([
+    "modules/human/human-gateway.ts",
+    "modules/runner/persistent-runner.ts",
+  ]);
+  const violations: string[] = [];
+
+  const visit = (directory: string) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) {
+        visit(path);
+        continue;
+      }
+      if (!entry.name.endsWith(".ts") || entry.name.endsWith(".test.ts")) continue;
+      const sourcePath = relative(sourceRoot, path);
+      if (allowed.has(sourcePath)) continue;
+      const source = readFileSync(path, "utf8");
+      if (
+        /\bhumanActionDecisions\b/.test(source) ||
+        /\bhumanDecision(?:ExpiresAt|ConsumedAt)?\b/.test(source)
+      ) {
+        violations.push(sourcePath);
+      }
+    }
+  };
+
+  visit(sourceRoot);
+  assert.deepEqual(
+    violations,
+    [],
+    `Human Gateway bypass detected in: ${violations.join(", ")}`,
+  );
 });
 
 test("production code cannot bypass the Action Gateway", () => {

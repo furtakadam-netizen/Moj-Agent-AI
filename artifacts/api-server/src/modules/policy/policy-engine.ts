@@ -13,6 +13,7 @@ export type PolicyEvaluation =
 
 const ACTION_POLICIES: Readonly<Record<string, PolicyDecision>> = {
   "agent.message": "allow",
+  "human.decision": "allow",
 };
 
 export function evaluateActionPolicy(actionName: string): PolicyEvaluation {
