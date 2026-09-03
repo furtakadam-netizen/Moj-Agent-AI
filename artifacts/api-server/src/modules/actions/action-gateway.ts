@@ -5,6 +5,7 @@ import type {
 import { handleAgentMessage } from "../agent/service";
 import {
   ActionInProgressError,
+  CorrectionRequiredError,
   runPersistentAction,
 } from "../runner/persistent-runner";
 import {
@@ -13,7 +14,7 @@ import {
 } from "../policy/policy-engine";
 import { agentMessageVerifier } from "../verification/agent-message-verifier";
 
-export { ActionInProgressError };
+export { ActionInProgressError, CorrectionRequiredError };
 
 export class PolicyBypassError extends Error {
   constructor() {
@@ -37,6 +38,23 @@ export async function executeAgentMessageAction(input: {
     "agent.message",
     () => handleAgentMessage(input.message, input.memory),
     agentMessageVerifier,
+    {
+      maxAttempts: 2,
+      correctionPolicy: {
+        decide: ({ verification }) =>
+          verification.retrySameAllowed === true
+            ? {
+                strategy: "RETRY_SAME",
+                reason: "Verification failure is explicitly retryable",
+              }
+            : {
+                strategy: "REQUEST_HUMAN",
+                reason:
+                  verification.reason ??
+                  "Agent result requires human review after failed verification",
+              },
+      },
+    },
   );
 
   return run.result;

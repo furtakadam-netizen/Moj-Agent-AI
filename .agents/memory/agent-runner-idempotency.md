@@ -26,3 +26,9 @@ Action może otrzymać status `completed` dopiero po zapisaniu obiektywnego dowo
 **Why:** Sam sukces wykonawcy nie dowodzi poprawności rezultatu; trwały runner musi odróżniać wykonanie od potwierdzonego wykonania.
 
 **How to apply:** Każdy typ akcji dostarcza generator dowodu i niezależny weryfikator. PostgreSQL musi wymuszać, że `completed` ma jednocześnie `verified`, niepusty evidence i wynik; replay ponownie sprawdza ten invariant. Finalizacja nadal wymaga aktualnego fencing tokenu.
+
+Po nieudanej weryfikacji correction policy wybiera jawnie jedną z pięciu strategii. Retry i replan zachowują pierwotny klucz idempotencji oraz mają trwały limit prób; `REQUEST_HUMAN` i `ABORT` są terminalne.
+
+**Why:** Automatyczne ponawianie bez klasyfikacji błędu może powtarzać trwały błąd, a reset licznika po restarcie prowadzi do nieskończonych wykonań.
+
+**How to apply:** `RETRY_SAME` wymaga jawnego sygnału weryfikatora, że identyczne wejście może zadziałać. Zmienione wejście i replan są zapisywane przed retry. Osiągnięcie limitu przechodzi fail-closed do `ABORT`.

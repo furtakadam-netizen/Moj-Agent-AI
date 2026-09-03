@@ -11,6 +11,7 @@ import {
   PolicyBypassError,
 } from "../actions/action-gateway";
 import {
+  CorrectionRequiredError,
   runPersistentAction,
   VerificationFailedError,
   type EvidenceVerifier,
@@ -192,6 +193,217 @@ test("verification failure stores evidence and marks the action failed", async (
   assert.equal(action?.verificationError, "objective check failed");
   assert.deepEqual(action?.evidence, { observed: "unverified" });
   assert.equal(action?.result, null);
+});
+
+test("RETRY_SAME runs only when verification marks the same input retryable", async () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+  let verifications = 0;
+  const inputs: string[] = [];
+  const retryVerifier: EvidenceVerifier<{ value: string }, { digest: string }> = {
+    capture: (result) => ({ digest: result.value }),
+    verify: () => {
+      verifications += 1;
+      return verifications === 1
+        ? { valid: false, reason: "transient verifier failure", retrySameAllowed: true }
+        : { valid: true };
+    },
+  };
+
+  const result = await runPersistentAction(
+    key,
+    "test.action",
+    async (input: { value: string }) => {
+      inputs.push(input.value);
+      return input;
+    },
+    retryVerifier,
+    {
+      initialInput: { value: "same" },
+      maxAttempts: 2,
+      correctionPolicy: {
+        decide: () => ({ strategy: "RETRY_SAME" }),
+      },
+    },
+  );
+
+  assert.deepEqual(result.result, { value: "same" });
+  assert.deepEqual(inputs, ["same", "same"]);
+  const [action] = await db
+    .select()
+    .from(agentActions)
+    .where(eq(agentActions.idempotencyKey, key));
+  assert.equal(action?.attempts, 2);
+  assert.equal((action?.correctionHistory as unknown[])?.length, 1);
+});
+
+test("RETRY_SAME is converted to ABORT when retrying unchanged input has no basis", async () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+
+  await assert.rejects(
+    runPersistentAction(
+      key,
+      "test.action",
+      async () => ({ value: "invalid" }),
+      {
+        capture: (result) => ({ digest: result.value }),
+        verify: () => ({ valid: false, reason: "permanent mismatch" }),
+      },
+      {
+        correctionPolicy: {
+          decide: () => ({ strategy: "RETRY_SAME" }),
+        },
+      },
+    ),
+    (error: unknown) =>
+      error instanceof CorrectionRequiredError && error.strategy === "ABORT",
+  );
+
+  const [action] = await db
+    .select()
+    .from(agentActions)
+    .where(eq(agentActions.idempotencyKey, key));
+  assert.equal(action?.attempts, 1);
+  assert.equal(action?.correctionStrategy, "ABORT");
+});
+
+for (const strategy of ["RETRY_WITH_MODIFIED_INPUT", "REPLAN"] as const) {
+  test(`${strategy} persists corrected input and preserves idempotency`, async () => {
+    const key = `test-${randomUUID()}`;
+    keys.push(key);
+    let executions = 0;
+    const correctingVerifier: EvidenceVerifier<
+      { value: string },
+      { digest: string }
+    > = {
+      capture: (result) => ({ digest: result.value }),
+      verify: (result) => ({
+        valid: result.value === "fixed",
+        reason: "input must be corrected",
+      }),
+    };
+    const options = {
+      initialInput: { value: "bad" },
+      maxAttempts: 2,
+      correctionPolicy: {
+        decide: () => ({
+          strategy,
+          input: { value: "fixed" },
+          reason: "use corrected plan",
+        }),
+      },
+    };
+
+    const first = await runPersistentAction(
+      key,
+      "test.action",
+      async (input: { value: string }) => {
+        executions += 1;
+        return input;
+      },
+      correctingVerifier,
+      options,
+    );
+    const replay = await runPersistentAction(
+      key,
+      "test.action",
+      async () => {
+        executions += 1;
+        throw new Error("completed correction must be replayed");
+      },
+      correctingVerifier,
+      options,
+    );
+
+    assert.equal(executions, 2);
+    assert.equal(first.replayed, false);
+    assert.equal(replay.replayed, true);
+    assert.deepEqual(replay.result, { value: "fixed" });
+  });
+}
+
+for (const strategy of ["REQUEST_HUMAN", "ABORT"] as const) {
+  test(`${strategy} is terminal and idempotent`, async () => {
+    const key = `test-${randomUUID()}`;
+    keys.push(key);
+    let executions = 0;
+    const run = () =>
+      runPersistentAction(
+        key,
+        "test.action",
+        async () => {
+          executions += 1;
+          return { value: "invalid" };
+        },
+        {
+          capture: (result) => ({ digest: result.value }),
+          verify: () => ({ valid: false, reason: "needs terminal handling" }),
+        },
+        {
+          correctionPolicy: {
+            decide: () => ({ strategy, reason: "terminal decision" }),
+          },
+        },
+      );
+
+    await assert.rejects(
+      run(),
+      (error: unknown) =>
+        error instanceof CorrectionRequiredError && error.strategy === strategy,
+    );
+    await assert.rejects(
+      run(),
+      (error: unknown) =>
+        error instanceof CorrectionRequiredError && error.strategy === strategy,
+    );
+    assert.equal(executions, 1);
+  });
+}
+
+test("retry limit is durable and blocks further execution with the same key", async () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+  let executions = 0;
+  const run = () =>
+    runPersistentAction(
+      key,
+      "test.action",
+      async () => {
+        executions += 1;
+        return { value: "still-invalid" };
+      },
+      {
+        capture: (result) => ({ digest: result.value }),
+        verify: () => ({
+          valid: false,
+          reason: "transient but persistent",
+          retrySameAllowed: true,
+        }),
+      },
+      {
+        maxAttempts: 2,
+        correctionPolicy: {
+          decide: () => ({ strategy: "RETRY_SAME" }),
+        },
+      },
+    );
+
+  await assert.rejects(
+    run(),
+    (error: unknown) =>
+      error instanceof CorrectionRequiredError && error.strategy === "ABORT",
+  );
+  await assert.rejects(run(), CorrectionRequiredError);
+  assert.equal(executions, 2);
+
+  const [action] = await db
+    .select()
+    .from(agentActions)
+    .where(eq(agentActions.idempotencyKey, key));
+  assert.equal(action?.attempts, 2);
+  assert.equal(action?.maxAttempts, 2);
+  assert.equal(action?.correctionStrategy, "ABORT");
 });
 
 test("production code cannot bypass the Action Gateway", () => {

@@ -19,6 +19,7 @@ export interface PersistentRunResult<T> {
 export interface VerificationResult {
   valid: boolean;
   reason?: string;
+  retrySameAllowed?: boolean;
 }
 
 export interface EvidenceVerifier<T, E> {
@@ -40,23 +41,63 @@ export class ActionInProgressError extends Error {
   }
 }
 
-interface RunnerOptions {
+export type CorrectionStrategy =
+  | "RETRY_SAME"
+  | "RETRY_WITH_MODIFIED_INPUT"
+  | "REPLAN"
+  | "REQUEST_HUMAN"
+  | "ABORT";
+
+export type CorrectionDecision<I> =
+  | { strategy: "RETRY_SAME"; reason?: string }
+  | { strategy: "RETRY_WITH_MODIFIED_INPUT"; input: I; reason?: string }
+  | { strategy: "REPLAN"; input: I; reason?: string }
+  | { strategy: "REQUEST_HUMAN"; reason?: string }
+  | { strategy: "ABORT"; reason?: string };
+
+export interface CorrectionPolicy<I, E> {
+  decide(context: {
+    attempt: number;
+    input: I;
+    evidence: E;
+    verification: VerificationResult;
+  }): CorrectionDecision<I> | Promise<CorrectionDecision<I>>;
+}
+
+export class CorrectionRequiredError extends VerificationFailedError {
+  constructor(
+    readonly strategy: Extract<CorrectionStrategy, "REQUEST_HUMAN" | "ABORT">,
+    message: string,
+  ) {
+    super(message);
+    this.name = "CorrectionRequiredError";
+  }
+}
+
+interface RunnerOptions<I, E> {
   leaseMs?: number;
   waitMs?: number;
   maxWaitMs?: number;
   renewLease?: boolean;
+  maxAttempts?: number;
+  initialInput?: I;
+  correctionPolicy?: CorrectionPolicy<I, E>;
 }
 
-export async function runPersistentAction<T, E>(
+export async function runPersistentAction<T, E, I = undefined>(
   idempotencyKey: string,
   actionName: string,
-  execute: () => Promise<T>,
+  execute: (input: I) => Promise<T>,
   verifier: EvidenceVerifier<T, E>,
-  options: RunnerOptions = {},
+  options: RunnerOptions<I, E> = {},
 ): Promise<PersistentRunResult<T>> {
   const leaseMs = options.leaseMs ?? LEASE_MS;
   const waitMs = options.waitMs ?? WAIT_MS;
   const maxWaitMs = options.maxWaitMs ?? MAX_WAIT_MS;
+  const maxAttempts = options.maxAttempts ?? 3;
+  if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
+    throw new Error("maxAttempts must be a positive integer");
+  }
   const [insertedTask] = await db
     .insert(agentTasks)
     .values({ idempotencyKey })
@@ -77,7 +118,13 @@ export async function runPersistentAction<T, E>(
 
   await db
     .insert(agentActions)
-    .values({ taskId: task.id, name: actionName, idempotencyKey })
+    .values({
+      taskId: task.id,
+      name: actionName,
+      idempotencyKey,
+      maxAttempts,
+      correctionInput: options.initialInput ?? null,
+    })
     .onConflictDoNothing({ target: agentActions.idempotencyKey });
 
   const startedWaitingAt = Date.now();
@@ -104,7 +151,11 @@ export async function runPersistentAction<T, E>(
         and(
           eq(agentActions.idempotencyKey, idempotencyKey),
           or(
-            inArray(agentActions.status, ["pending", "failed"]),
+            and(
+              inArray(agentActions.status, ["pending", "failed"]),
+              sql`${agentActions.attempts} < ${agentActions.maxAttempts}`,
+              sql`(${agentActions.correctionStrategy} IS NULL OR ${agentActions.correctionStrategy} NOT IN ('REQUEST_HUMAN', 'ABORT'))`,
+            ),
             and(
               eq(agentActions.status, "executing"),
               lt(agentActions.leaseExpiresAt, now),
@@ -138,14 +189,106 @@ export async function runPersistentAction<T, E>(
       renewal?.unref();
 
       try {
-        const result = await execute();
+        const input = (claimed.correctionInput ?? options.initialInput) as I;
+        const result = await execute(input);
         executionFinished = true;
         evidence = await verifier.capture(result);
         const verification = await verifier.verify(result, evidence);
         if (!verification.valid) {
-          throw new VerificationFailedError(
-            verification.reason ?? "Action result verification failed",
-          );
+          let decision: CorrectionDecision<I> =
+            (await options.correctionPolicy?.decide({
+              attempt: claimed.attempts,
+              input,
+              evidence,
+              verification,
+            })) ?? {
+              strategy: "ABORT",
+              reason: verification.reason ?? "No correction policy configured",
+            };
+
+          if (
+            decision.strategy === "RETRY_SAME" &&
+            verification.retrySameAllowed !== true
+          ) {
+            decision = {
+              strategy: "ABORT",
+              reason: "RETRY_SAME is not allowed for this verification failure",
+            };
+          }
+          if (
+            (decision.strategy === "RETRY_WITH_MODIFIED_INPUT" ||
+              decision.strategy === "REPLAN") &&
+            decision.input === undefined
+          ) {
+            decision = {
+              strategy: "ABORT",
+              reason: `${decision.strategy} requires modified input`,
+            };
+          }
+
+          const wantsRetry =
+            decision.strategy === "RETRY_SAME" ||
+            decision.strategy === "RETRY_WITH_MODIFIED_INPUT" ||
+            decision.strategy === "REPLAN";
+          const retryAllowed = wantsRetry && claimed.attempts < claimed.maxAttempts;
+          const terminalStrategy: Extract<
+            CorrectionStrategy,
+            "REQUEST_HUMAN" | "ABORT"
+          > =
+            decision.strategy === "REQUEST_HUMAN" ? "REQUEST_HUMAN" : "ABORT";
+          const persistedStrategy = retryAllowed
+            ? decision.strategy
+            : wantsRetry
+              ? "ABORT"
+              : decision.strategy;
+          const correctionReason =
+            wantsRetry && !retryAllowed
+              ? `Maximum attempt limit (${claimed.maxAttempts}) reached`
+              : decision.reason ?? verification.reason ?? "Verification failed";
+          const nextInput =
+            decision.strategy === "RETRY_WITH_MODIFIED_INPUT" ||
+            decision.strategy === "REPLAN"
+              ? decision.input
+              : input;
+          const history = Array.isArray(claimed.correctionHistory)
+            ? claimed.correctionHistory
+            : [];
+          const [corrected] = await db
+            .update(agentActions)
+            .set({
+              status: "failed",
+              error: correctionReason,
+              evidence,
+              verificationStatus: "failed",
+              verificationError:
+                verification.reason ?? "Action result verification failed",
+              correctionStrategy: persistedStrategy,
+              correctionInput: nextInput ?? null,
+              correctionHistory: [
+                ...history,
+                {
+                  attempt: claimed.attempts,
+                  strategy: persistedStrategy,
+                  reason: correctionReason,
+                },
+              ],
+              executionToken: null,
+              leaseExpiresAt: null,
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(agentActions.id, claimed.id),
+                eq(agentActions.executionToken, executionToken),
+                eq(agentActions.status, "executing"),
+              ),
+            )
+            .returning();
+          if (corrected && retryAllowed) continue;
+          if (corrected) {
+            throw new CorrectionRequiredError(terminalStrategy, correctionReason);
+          }
+          continue;
         }
         const [completed] = await db
           .update(agentActions)
@@ -155,6 +298,7 @@ export async function runPersistentAction<T, E>(
             evidence,
             verificationStatus: "verified",
             verificationError: null,
+            correctionStrategy: null,
             executionToken: null,
             leaseExpiresAt: null,
             updatedAt: new Date(),
@@ -171,6 +315,7 @@ export async function runPersistentAction<T, E>(
           return { taskId: task.id, actionId: claimed.id, result, replayed: false };
         }
       } catch (error) {
+        if (error instanceof CorrectionRequiredError) throw error;
         const [failed] = await db
           .update(agentActions)
           .set({
@@ -221,6 +366,29 @@ export async function runPersistentAction<T, E>(
     if (existing?.status === "completed") {
       throw new VerificationFailedError(
         "Persisted completed action is missing verified evidence",
+      );
+    }
+
+    if (
+      existing?.status === "failed" &&
+      existing.attempts >= existing.maxAttempts
+    ) {
+      throw new CorrectionRequiredError(
+        existing.correctionStrategy === "REQUEST_HUMAN"
+          ? "REQUEST_HUMAN"
+          : "ABORT",
+        existing.error ?? `Maximum attempt limit (${existing.maxAttempts}) reached`,
+      );
+    }
+
+    if (
+      existing?.status === "failed" &&
+      (existing.correctionStrategy === "REQUEST_HUMAN" ||
+        existing.correctionStrategy === "ABORT")
+    ) {
+      throw new CorrectionRequiredError(
+        existing.correctionStrategy,
+        existing.error ?? "Correction requires terminal handling",
       );
     }
 

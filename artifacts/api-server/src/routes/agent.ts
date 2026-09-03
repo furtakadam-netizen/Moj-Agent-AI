@@ -6,6 +6,7 @@ import {
 } from "@workspace/api-zod";
 import {
   ActionInProgressError,
+  CorrectionRequiredError,
   executeAgentMessageAction,
   PolicyBypassError,
 } from "../modules/actions/action-gateway";
@@ -67,6 +68,16 @@ router.post("/agent/message", async (req, res) => {
     }
     if (error instanceof PolicyBypassError) {
       res.status(403).json({ error: "Akcja została zablokowana przez Policy Engine." });
+      return;
+    }
+    if (error instanceof CorrectionRequiredError) {
+      res.status(error.strategy === "REQUEST_HUMAN" ? 422 : 502).json({
+        error:
+          error.strategy === "REQUEST_HUMAN"
+            ? "Wynik wymaga sprawdzenia przez człowieka."
+            : "Wykonanie zostało bezpiecznie przerwane.",
+        correction: error.strategy,
+      });
       return;
     }
     req.log.error({ err: error }, "Agent request failed");
