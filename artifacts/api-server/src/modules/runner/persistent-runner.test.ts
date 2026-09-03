@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import { after, test } from "node:test";
 import { agentActions, agentTasks, db } from "@workspace/db";
 import { eq } from "drizzle-orm";
@@ -120,4 +122,40 @@ test("an expired worker cannot overwrite the takeover result", async () => {
     .where(eq(agentActions.idempotencyKey, key));
   assert.deepEqual(action?.result, { value: "canonical" });
   assert.equal(action?.attempts, 2);
+});
+
+test("production code cannot bypass the Action Gateway", () => {
+  const sourceRoot = join(process.cwd(), "src");
+  const gatewayPath = "modules/actions/action-gateway.ts";
+  const internalPaths = new Set([
+    gatewayPath,
+    "modules/agent/service.ts",
+    "modules/runner/persistent-runner.ts",
+  ]);
+  const violations: string[] = [];
+
+  const visit = (directory: string) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const path = join(directory, entry.name);
+      if (entry.isDirectory()) {
+        visit(path);
+        continue;
+      }
+      if (!entry.name.endsWith(".ts") || entry.name.endsWith(".test.ts")) continue;
+
+      const sourcePath = relative(sourceRoot, path);
+      if (internalPaths.has(sourcePath)) continue;
+      const source = readFileSync(path, "utf8");
+      if (/\b(runPersistentAction|handleAgentMessage)\b/.test(source)) {
+        violations.push(sourcePath);
+      }
+    }
+  };
+
+  visit(sourceRoot);
+  assert.deepEqual(
+    violations,
+    [],
+    `Action Gateway bypass detected in: ${violations.join(", ")}`,
+  );
 });

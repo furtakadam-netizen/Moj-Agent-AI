@@ -4,11 +4,10 @@ import {
   SendAgentMessageBody,
   SendAgentMessageResponse,
 } from "@workspace/api-zod";
-import { handleAgentMessage } from "../modules/agent/service";
 import {
   ActionInProgressError,
-  runPersistentAction,
-} from "../modules/runner/persistent-runner";
+  executeAgentMessageAction,
+} from "../modules/actions/action-gateway";
 
 const router: IRouter = Router();
 
@@ -42,12 +41,12 @@ router.post("/agent/message", async (req, res) => {
   }
 
   try {
-    const run = await runPersistentAction(
-      parsed.data.idempotencyKey,
-      "agent.message",
-      () => handleAgentMessage(parsed.data.message, parsed.data.memory),
-    );
-    res.json(SendAgentMessageResponse.parse(run.result));
+    const result = await executeAgentMessageAction({
+      idempotencyKey: parsed.data.idempotencyKey,
+      message: parsed.data.message,
+      memory: parsed.data.memory,
+    });
+    res.json(SendAgentMessageResponse.parse(result));
   } catch (error) {
     if (error instanceof ActionInProgressError) {
       res.status(409).json({ error: "To wykonanie nadal trwa. Ponów za chwilę z tym samym kluczem." });
