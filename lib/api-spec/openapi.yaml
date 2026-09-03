@@ -10,6 +10,10 @@ servers:
 tags:
   - name: health
     description: Health operations
+  - name: agent
+    description: Private AI agent operations
+  - name: travel
+    description: Travel tools
 paths:
   /healthz:
     get:
@@ -24,6 +28,61 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+  /agent/status:
+    get:
+      operationId: getAgentStatus
+      tags: [agent]
+      summary: Get agent status
+      description: Returns the capabilities and privacy state of the agent
+      responses:
+        "200":
+          description: Agent status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentStatus"
+  /agent/message:
+    post:
+      operationId: sendAgentMessage
+      tags: [agent]
+      summary: Send a message to the private agent
+      description: Processes a Polish user request using only the supplied memory context
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentMessageInput"
+      responses:
+        "200":
+          description: Agent response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentMessageResponse"
+        "400":
+          description: Invalid message
+  /travel/flights/search:
+    post:
+      operationId: searchFlights
+      tags: [travel]
+      summary: Search flight offers
+      description: Searches live Amadeus offers when configured, otherwise returns clearly marked demo offers
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FlightSearchInput"
+      responses:
+        "200":
+          description: Sorted flight offers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FlightSearchResponse"
+        "400":
+          description: Invalid flight search
 components:
   schemas:
     HealthStatus:
@@ -33,4 +92,163 @@ components:
           type: string
       required:
         - status
+    AgentStatus:
+      type: object
+      properties:
+        name:
+          type: string
+        state:
+          type: string
+          enum: [ready, working, limited]
+        privacy:
+          type: string
+        capabilities:
+          type: array
+          items:
+            type: string
+        tools:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentTool"
+      required: [name, state, privacy, capabilities, tools]
+    AgentTool:
+      type: object
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        state:
+          type: string
+          enum: [ready, planned, limited]
+      required: [id, label, state]
+    MemoryContext:
+      type: object
+      properties:
+        recentMessages:
+          type: array
+          items:
+            $ref: "#/components/schemas/MemoryMessage"
+        relevantNotes:
+          type: array
+          items:
+            type: string
+        preferences:
+          type: array
+          items:
+            type: string
+      required: [recentMessages, relevantNotes, preferences]
+    MemoryMessage:
+      type: object
+      properties:
+        role:
+          type: string
+          enum: [user, assistant]
+        content:
+          type: string
+      required: [role, content]
+    AgentMessageInput:
+      type: object
+      properties:
+        message:
+          type: string
+          minLength: 1
+        memory:
+          $ref: "#/components/schemas/MemoryContext"
+      required: [message, memory]
+    ToolResult:
+      type: object
+      properties:
+        tool:
+          type: string
+        label:
+          type: string
+        status:
+          type: string
+          enum: [completed, demo, limited]
+        summary:
+          type: string
+        data:
+          type: object
+          additionalProperties: true
+      required: [tool, label, status, summary, data]
+    AgentMessageResponse:
+      type: object
+      properties:
+        reply:
+          type: string
+        intent:
+          type: string
+          enum: [travel_search, general, unclear]
+        toolResults:
+          type: array
+          items:
+            $ref: "#/components/schemas/ToolResult"
+        memoryUsed:
+          type: integer
+        memoryPolicy:
+          type: string
+      required: [reply, intent, toolResults, memoryUsed, memoryPolicy]
+    FlightSearchInput:
+      type: object
+      properties:
+        origin:
+          type: string
+          minLength: 3
+          maxLength: 3
+        destination:
+          type: string
+          minLength: 3
+          maxLength: 3
+        departureDate:
+          type: string
+          format: date
+        adults:
+          type: integer
+          minimum: 1
+          maximum: 9
+      required: [origin, destination, departureDate, adults]
+    FlightOffer:
+      type: object
+      properties:
+        id:
+          type: string
+        airline:
+          type: string
+        route:
+          type: string
+        departure:
+          type: string
+        arrival:
+          type: string
+        duration:
+          type: string
+        stops:
+          type: integer
+        price:
+          type: number
+        currency:
+          type: string
+        source:
+          type: string
+          enum: [LIVE_API_OFFER, DEMO_OFFER]
+        provider:
+          type: string
+      required: [id, airline, route, departure, arrival, duration, stops, price, currency, source, provider]
+    FlightSearchResponse:
+      type: object
+      properties:
+        offers:
+          type: array
+          items:
+            $ref: "#/components/schemas/FlightOffer"
+        source:
+          type: string
+          enum: [LIVE_API_OFFER, DEMO_OFFER]
+        searchedAt:
+          type: string
+          format: date-time
+        query:
+          $ref: "#/components/schemas/FlightSearchInput"
+      required: [offers, source, searchedAt, query]
 

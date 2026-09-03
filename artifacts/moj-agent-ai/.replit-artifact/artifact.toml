@@ -1,0 +1,28 @@
+kind = "web"
+previewPath = "/"
+title = "Mój Agent AI"
+description = "Prywatny agent AI po polsku z pamięcią przechowywaną lokalnie na urządzeniu, rozmową z backendem oraz modułem wyszukiwania ofert lotniczych."
+version = "1.0.0"
+id = "artifacts/moj-agent-ai"
+router = "path"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 22149
+
+[services.development]
+run = "pnpm --filter @workspace/moj-agent-ai run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/moj-agent-ai", "run", "build" ]
+serve = "static"
+publicDir = "artifacts/moj-agent-ai/dist/public"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "22149"
+BASE_PATH = "/"
