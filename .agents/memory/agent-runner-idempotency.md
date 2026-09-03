@@ -20,3 +20,9 @@ Action Gateway wymaga niepodrabialnego grantu `allow` z Policy Engine. Brak jawn
 **Why:** Samo wywołanie polityki w route można przypadkowo pominąć. Walidacja grantu wewnątrz gatewaya wymusza kontrolę także dla przyszłych punktów wejścia.
 
 **How to apply:** Każda nowa akcja dostaje jawną decyzję, a test bypassu musi potwierdzać, że podrobiony grant nie dociera do runnera ani PostgreSQL.
+
+Action może otrzymać status `completed` dopiero po zapisaniu obiektywnego dowodu i pozytywnej, oddzielnej weryfikacji wyniku. Błąd weryfikacji oznacza `failed` i brak wyniku końcowego.
+
+**Why:** Sam sukces wykonawcy nie dowodzi poprawności rezultatu; trwały runner musi odróżniać wykonanie od potwierdzonego wykonania.
+
+**How to apply:** Każdy typ akcji dostarcza generator dowodu i niezależny weryfikator. Rekord przechowuje evidence, status oraz błąd weryfikacji; finalizacja nadal wymaga aktualnego fencing tokenu.

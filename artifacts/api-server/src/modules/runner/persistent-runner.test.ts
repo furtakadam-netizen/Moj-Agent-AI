@@ -9,9 +9,20 @@ import {
   executeAgentMessageAction,
   PolicyBypassError,
 } from "../actions/action-gateway";
-import { runPersistentAction } from "./persistent-runner";
+import {
+  runPersistentAction,
+  VerificationFailedError,
+  type EvidenceVerifier,
+} from "./persistent-runner";
 
 const keys: string[] = [];
+const verifier: EvidenceVerifier<{ value: string }, { digest: string }> = {
+  capture: (result) => ({ digest: result.value }),
+  verify: (result, evidence) => ({
+    valid: evidence.digest === result.value,
+    reason: "digest mismatch",
+  }),
+};
 
 after(async () => {
   for (const key of keys) {
@@ -24,14 +35,24 @@ test("executes once and replays the persisted result", async () => {
   keys.push(key);
   let executions = 0;
 
-  const first = await runPersistentAction(key, "test.action", async () => {
-    executions += 1;
-    return { value: "stored" };
-  });
-  const second = await runPersistentAction(key, "test.action", async () => {
-    executions += 1;
-    return { value: "wrong" };
-  });
+  const first = await runPersistentAction(
+    key,
+    "test.action",
+    async () => {
+      executions += 1;
+      return { value: "stored" };
+    },
+    verifier,
+  );
+  const second = await runPersistentAction(
+    key,
+    "test.action",
+    async () => {
+      executions += 1;
+      return { value: "wrong" };
+    },
+    verifier,
+  );
 
   assert.equal(executions, 1);
   assert.equal(first.replayed, false);
@@ -45,6 +66,8 @@ test("executes once and replays the persisted result", async () => {
   assert.equal(action?.status, "completed");
   assert.equal(action?.attempts, 1);
   assert.deepEqual(action?.result, { value: "stored" });
+  assert.deepEqual(action?.evidence, { digest: "stored" });
+  assert.equal(action?.verificationStatus, "verified");
 });
 
 test("retries a failed action with the same key", async () => {
@@ -52,14 +75,22 @@ test("retries a failed action with the same key", async () => {
   keys.push(key);
 
   await assert.rejects(
-    runPersistentAction(key, "test.action", async () => {
-      throw new Error("temporary");
-    }),
+    runPersistentAction(
+      key,
+      "test.action",
+      async () => {
+        throw new Error("temporary");
+      },
+      verifier,
+    ),
   );
 
-  const resumed = await runPersistentAction(key, "test.action", async () => ({
-    value: "recovered",
-  }));
+  const resumed = await runPersistentAction(
+    key,
+    "test.action",
+    async () => ({ value: "recovered" }),
+    verifier,
+  );
 
   assert.deepEqual(resumed.result, { value: "recovered" });
   const [action] = await db
@@ -81,8 +112,8 @@ test("concurrent callers share one execution", async () => {
     return { value: "shared" };
   };
   const [first, second] = await Promise.all([
-    runPersistentAction(key, "test.action", execute),
-    runPersistentAction(key, "test.action", execute),
+    runPersistentAction(key, "test.action", execute, verifier),
+    runPersistentAction(key, "test.action", execute, verifier),
   ]);
 
   assert.equal(executions, 1);
@@ -105,6 +136,7 @@ test("an expired worker cannot overwrite the takeover result", async () => {
       await firstBlocked;
       return { value: "stale" };
     },
+    verifier,
     { leaseMs: 40, waitMs: 10, maxWaitMs: 1_000, renewLease: false },
   );
 
@@ -113,6 +145,7 @@ test("an expired worker cannot overwrite the takeover result", async () => {
     key,
     "test.action",
     async () => ({ value: "canonical" }),
+    verifier,
     { leaseMs: 40, waitMs: 10, maxWaitMs: 1_000 },
   );
   releaseFirst();
@@ -126,6 +159,38 @@ test("an expired worker cannot overwrite the takeover result", async () => {
     .where(eq(agentActions.idempotencyKey, key));
   assert.deepEqual(action?.result, { value: "canonical" });
   assert.equal(action?.attempts, 2);
+});
+
+test("verification failure stores evidence and marks the action failed", async () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+  const rejectingVerifier: EvidenceVerifier<
+    { value: string },
+    { observed: string }
+  > = {
+    capture: (result) => ({ observed: result.value }),
+    verify: () => ({ valid: false, reason: "objective check failed" }),
+  };
+
+  await assert.rejects(
+    runPersistentAction(
+      key,
+      "test.action",
+      async () => ({ value: "unverified" }),
+      rejectingVerifier,
+    ),
+    VerificationFailedError,
+  );
+
+  const [action] = await db
+    .select()
+    .from(agentActions)
+    .where(eq(agentActions.idempotencyKey, key));
+  assert.equal(action?.status, "failed");
+  assert.equal(action?.verificationStatus, "failed");
+  assert.equal(action?.verificationError, "objective check failed");
+  assert.deepEqual(action?.evidence, { observed: "unverified" });
+  assert.equal(action?.result, null);
 });
 
 test("production code cannot bypass the Action Gateway", () => {

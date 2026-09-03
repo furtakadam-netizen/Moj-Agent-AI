@@ -11,6 +11,7 @@ import {
   isValidPolicyGrant,
   type PolicyGrant,
 } from "../policy/policy-engine";
+import { agentMessageVerifier } from "../verification/agent-message-verifier";
 
 export { ActionInProgressError };
 
@@ -35,6 +36,7 @@ export async function executeAgentMessageAction(input: {
     input.idempotencyKey,
     "agent.message",
     () => handleAgentMessage(input.message, input.memory),
+    agentMessageVerifier,
   );
 
   return run.result;

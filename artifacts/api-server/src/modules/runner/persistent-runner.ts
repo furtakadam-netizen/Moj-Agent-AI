@@ -16,6 +16,23 @@ export interface PersistentRunResult<T> {
   replayed: boolean;
 }
 
+export interface VerificationResult {
+  valid: boolean;
+  reason?: string;
+}
+
+export interface EvidenceVerifier<T, E> {
+  capture(result: T): E | Promise<E>;
+  verify(result: T, evidence: E): VerificationResult | Promise<VerificationResult>;
+}
+
+export class VerificationFailedError extends Error {
+  constructor(message = "Action result verification failed") {
+    super(message);
+    this.name = "VerificationFailedError";
+  }
+}
+
 export class ActionInProgressError extends Error {
   constructor() {
     super("Persistent action is still executing");
@@ -30,10 +47,11 @@ interface RunnerOptions {
   renewLease?: boolean;
 }
 
-export async function runPersistentAction<T>(
+export async function runPersistentAction<T, E>(
   idempotencyKey: string,
   actionName: string,
   execute: () => Promise<T>,
+  verifier: EvidenceVerifier<T, E>,
   options: RunnerOptions = {},
 ): Promise<PersistentRunResult<T>> {
   const leaseMs = options.leaseMs ?? LEASE_MS;
@@ -76,6 +94,10 @@ export async function runPersistentAction<T>(
         executionToken,
         leaseExpiresAt,
         error: null,
+        result: null,
+        evidence: null,
+        verificationStatus: "not_run",
+        verificationError: null,
         updatedAt: now,
       })
       .where(
@@ -93,6 +115,8 @@ export async function runPersistentAction<T>(
       .returning();
 
     if (claimed) {
+      let evidence: E | undefined;
+      let executionFinished = false;
       const renewal =
         options.renewLease === false
           ? undefined
@@ -115,11 +139,22 @@ export async function runPersistentAction<T>(
 
       try {
         const result = await execute();
+        executionFinished = true;
+        evidence = await verifier.capture(result);
+        const verification = await verifier.verify(result, evidence);
+        if (!verification.valid) {
+          throw new VerificationFailedError(
+            verification.reason ?? "Action result verification failed",
+          );
+        }
         const [completed] = await db
           .update(agentActions)
           .set({
             status: "completed",
             result,
+            evidence,
+            verificationStatus: "verified",
+            verificationError: null,
             executionToken: null,
             leaseExpiresAt: null,
             updatedAt: new Date(),
@@ -141,6 +176,10 @@ export async function runPersistentAction<T>(
           .set({
             status: "failed",
             error: error instanceof Error ? error.message : "Unknown execution error",
+            evidence,
+            verificationStatus: executionFinished ? "failed" : "not_run",
+            verificationError:
+              executionFinished && error instanceof Error ? error.message : null,
             executionToken: null,
             leaseExpiresAt: null,
             updatedAt: new Date(),
