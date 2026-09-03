@@ -39,6 +39,9 @@ export const GetAgentStatusResponse = zod.object({
  * @summary Send a message to the private agent
  */
 
+export const sendAgentMessageBodyIdempotencyKeyMin = 8;
+export const sendAgentMessageBodyIdempotencyKeyMax = 128;
+
 
 
 export const SendAgentMessageBody = zod.object({
@@ -51,7 +54,8 @@ export const SendAgentMessageBody = zod.object({
   "relevantNotes": zod.array(zod.string()),
   "preferences": zod.array(zod.string()),
   "projects": zod.array(zod.string())
-})
+}),
+  "idempotencyKey": zod.string().min(sendAgentMessageBodyIdempotencyKeyMin).max(sendAgentMessageBodyIdempotencyKeyMax)
 })
 
 export const SendAgentMessageResponse = zod.object({

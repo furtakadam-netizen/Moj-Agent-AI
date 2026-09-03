@@ -65,6 +65,11 @@ export interface AgentMessageInput {
   /** @minLength 1 */
   message: string;
   memory: MemoryContext;
+  /**
+     * @minLength 8
+     * @maxLength 128
+     */
+  idempotencyKey: string;
 }
 
 export type ToolResultStatus = typeof ToolResultStatus[keyof typeof ToolResultStatus];

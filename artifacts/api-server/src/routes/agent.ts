@@ -5,6 +5,10 @@ import {
   SendAgentMessageResponse,
 } from "@workspace/api-zod";
 import { handleAgentMessage } from "../modules/agent/service";
+import {
+  ActionInProgressError,
+  runPersistentAction,
+} from "../modules/runner/persistent-runner";
 
 const router: IRouter = Router();
 
@@ -38,9 +42,17 @@ router.post("/agent/message", async (req, res) => {
   }
 
   try {
-    const result = await handleAgentMessage(parsed.data.message, parsed.data.memory);
-    res.json(SendAgentMessageResponse.parse(result));
+    const run = await runPersistentAction(
+      parsed.data.idempotencyKey,
+      "agent.message",
+      () => handleAgentMessage(parsed.data.message, parsed.data.memory),
+    );
+    res.json(SendAgentMessageResponse.parse(run.result));
   } catch (error) {
+    if (error instanceof ActionInProgressError) {
+      res.status(409).json({ error: "To wykonanie nadal trwa. Ponów za chwilę z tym samym kluczem." });
+      return;
+    }
     req.log.error({ err: error }, "Agent request failed");
     res.status(502).json({ error: "Agent chwilowo nie może wykonać tego polecenia." });
   }

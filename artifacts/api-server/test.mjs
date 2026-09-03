@@ -1,0 +1,26 @@
+import { spawnSync } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+
+const dbEntry = fileURLToPath(new URL("../../lib/db/src/index.ts", import.meta.url));
+const cacheDirectory = fileURLToPath(new URL("./node_modules/.cache", import.meta.url));
+const output = `${cacheDirectory}/moj-agent-ai-runner.test.cjs`;
+mkdirSync(cacheDirectory, { recursive: true });
+
+await build({
+  entryPoints: ["src/modules/runner/persistent-runner.test.ts"],
+  outfile: output,
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  sourcemap: "inline",
+  alias: { "@workspace/db": dbEntry },
+});
+
+const test = spawnSync(process.execPath, ["--test", output], {
+  stdio: "inherit",
+  env: process.env,
+});
+
+process.exit(test.status ?? 1);

@@ -142,19 +142,25 @@ export default function Workspace() {
   const [flightResult, setFlightResult] = useState<FlightSearchResponse>();
   const [toolResponse, setToolResponse] = useState<AgentMessageResponse>();
   const [sendError, setSendError] = useState('');
+  const [retryRequest, setRetryRequest] = useState<{ message: string; idempotencyKey: string }>();
   const status = statusQuery.data;
   const suggestions = useMemo(() => ['Zaplanuj mi spokojny poranek', 'Co mam dziś najważniejszego?', 'Znajdź lot do Barcelony'], []);
-  const submit = (event?: FormEvent) => {
+  const submit = (event?: FormEvent, retry?: { message: string; idempotencyKey: string }) => {
     event?.preventDefault();
-    const clean = draft.trim();
+    const clean = retry?.message ?? draft.trim();
     if (!clean || sendMessage.isPending) return;
     setSendError('');
-    const userItem: ChatItem = { id: `user-${Date.now()}`, role: 'user', content: clean };
-    setMessages((current) => [...current, userItem]);
-    setDraft('');
+    const request = retry ?? { message: clean, idempotencyKey: crypto.randomUUID() };
+    setRetryRequest(request);
+    if (!retry) {
+      const userItem: ChatItem = { id: `user-${Date.now()}`, role: 'user', content: clean };
+      setMessages((current) => [...current, userItem]);
+      setDraft('');
+    }
     const context: MemoryContext = { ...memory, recentMessages: messages.slice(-4).map(({ role, content }) => ({ role, content })) };
-    sendMessage.mutate({ data: { message: clean, memory: context } }, {
+    sendMessage.mutate({ data: { message: clean, memory: context, idempotencyKey: request.idempotencyKey } }, {
       onSuccess: (response) => {
+        setRetryRequest(undefined);
         setMessages((current) => [...current, { id: `assistant-${Date.now()}`, role: 'assistant', content: response.reply, response }]);
       },
       onError: () => setSendError('Nie udało się uzyskać odpowiedzi. Twoja wiadomość nie została zapisana po stronie agenta.')
@@ -181,7 +187,7 @@ export default function Workspace() {
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
         <section className="min-w-0 rounded-[26px] border border-border bg-background/50" data-testid="panel-conversation">
           <div className="flex items-center justify-between border-b border-border px-5 py-4 md:px-7"><div className="flex items-center gap-2.5"><MessageSquareText size={16} className="text-primary" /><span className="font-display text-sm font-semibold">Rozmowa bez etykiet</span></div><span className="font-mono-app text-[9px] uppercase tracking-[0.15em] text-muted-foreground">{messages.length} wpis{messages.length === 1 ? '' : 'y'}</span></div>
-          <div className="min-h-[410px] space-y-6 px-5 py-7 md:px-9 md:py-9">{messages.map((item) => <MessageBubble item={item} onShowTools={setToolResponse} key={item.id} />)}{sendMessage.isPending && <MessageSkeleton />}{sendError && <div className="flex items-center gap-2 rounded-xl border border-destructive/20 bg-destructive/5 px-3 py-2.5 text-xs text-destructive" data-testid="text-send-error"><RefreshCw size={14} />{sendError}<button type="button" onClick={() => submit()} className="ml-auto font-semibold underline" data-testid="button-retry-message">Ponów</button></div>}</div>
+          <div className="min-h-[410px] space-y-6 px-5 py-7 md:px-9 md:py-9">{messages.map((item) => <MessageBubble item={item} onShowTools={setToolResponse} key={item.id} />)}{sendMessage.isPending && <MessageSkeleton />}{sendError && <div className="flex items-center gap-2 rounded-xl border border-destructive/20 bg-destructive/5 px-3 py-2.5 text-xs text-destructive" data-testid="text-send-error"><RefreshCw size={14} />{sendError}<button type="button" onClick={() => retryRequest && submit(undefined, retryRequest)} className="ml-auto font-semibold underline" data-testid="button-retry-message">Ponów</button></div>}</div>
           <div className="relative border-t border-border p-4 md:p-5">
             {showFlights && <FlightPanel onClose={() => setShowFlights(false)} onResult={(result) => { setFlightResult(result); setShowFlights(false); }} />}
             {flightResult && <FlightResults result={flightResult} onClose={() => setFlightResult(undefined)} />}

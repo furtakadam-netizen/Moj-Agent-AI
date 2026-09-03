@@ -1,0 +1,1 @@
+- [Idempotencja trwałego runnera](agent-runner-idempotency.md) — replay wyniku oraz fencing token chronią przed podwójnym i nieaktualnym wykonaniem.

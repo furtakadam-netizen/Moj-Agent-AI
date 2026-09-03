@@ -62,6 +62,8 @@ paths:
                 $ref: "#/components/schemas/AgentMessageResponse"
         "400":
           description: Invalid message
+        "409":
+          description: An action with this idempotency key is still executing
   /travel/flights/search:
     post:
       operationId: searchFlights
@@ -159,7 +161,11 @@ components:
           minLength: 1
         memory:
           $ref: "#/components/schemas/MemoryContext"
-      required: [message, memory]
+        idempotencyKey:
+          type: string
+          minLength: 8
+          maxLength: 128
+      required: [message, memory, idempotencyKey]
     ToolResult:
       type: object
       properties:
