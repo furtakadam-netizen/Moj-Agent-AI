@@ -7,7 +7,9 @@ import {
 import {
   ActionInProgressError,
   executeAgentMessageAction,
+  PolicyBypassError,
 } from "../modules/actions/action-gateway";
+import { evaluateActionPolicy } from "../modules/policy/policy-engine";
 
 const router: IRouter = Router();
 
@@ -41,7 +43,18 @@ router.post("/agent/message", async (req, res) => {
   }
 
   try {
+    const policy = evaluateActionPolicy("agent.message");
+    if (policy.decision === "deny") {
+      res.status(403).json({ error: policy.reason });
+      return;
+    }
+    if (policy.decision === "approval") {
+      res.status(202).json({ error: policy.reason });
+      return;
+    }
+
     const result = await executeAgentMessageAction({
+      policyGrant: policy.grant,
       idempotencyKey: parsed.data.idempotencyKey,
       message: parsed.data.message,
       memory: parsed.data.memory,
@@ -50,6 +63,10 @@ router.post("/agent/message", async (req, res) => {
   } catch (error) {
     if (error instanceof ActionInProgressError) {
       res.status(409).json({ error: "To wykonanie nadal trwa. Ponów za chwilę z tym samym kluczem." });
+      return;
+    }
+    if (error instanceof PolicyBypassError) {
+      res.status(403).json({ error: "Akcja została zablokowana przez Policy Engine." });
       return;
     }
     req.log.error({ err: error }, "Agent request failed");

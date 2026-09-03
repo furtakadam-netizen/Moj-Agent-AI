@@ -14,3 +14,9 @@ Wszystkie produkcyjne akcje agenta muszą wejść przez Action Gateway; route ni
 **Why:** Jedna bramka uniemożliwia przypadkowe pominięcie trwałości i idempotencji przez nowy endpoint.
 
 **How to apply:** Test architektoniczny ma blokować użycie wewnętrznego runnera lub handlera poza modułem gatewaya.
+
+Action Gateway wymaga niepodrabialnego grantu `allow` z Policy Engine. Brak jawnej reguły polityki oznacza `deny`; `approval` nie może być traktowane jak `allow`.
+
+**Why:** Samo wywołanie polityki w route można przypadkowo pominąć. Walidacja grantu wewnątrz gatewaya wymusza kontrolę także dla przyszłych punktów wejścia.
+
+**How to apply:** Każda nowa akcja dostaje jawną decyzję, a test bypassu musi potwierdzać, że podrobiony grant nie dociera do runnera ani PostgreSQL.

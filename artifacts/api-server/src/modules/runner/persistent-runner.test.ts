@@ -5,6 +5,10 @@ import { join, relative } from "node:path";
 import { after, test } from "node:test";
 import { agentActions, agentTasks, db } from "@workspace/db";
 import { eq } from "drizzle-orm";
+import {
+  executeAgentMessageAction,
+  PolicyBypassError,
+} from "../actions/action-gateway";
 import { runPersistentAction } from "./persistent-runner";
 
 const keys: string[] = [];
@@ -158,4 +162,30 @@ test("production code cannot bypass the Action Gateway", () => {
     [],
     `Action Gateway bypass detected in: ${violations.join(", ")}`,
   );
+});
+
+test("Action Gateway rejects a forged policy grant", async () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+
+  await assert.rejects(
+    executeAgentMessageAction({
+      policyGrant: { actionName: "agent.message" },
+      idempotencyKey: key,
+      message: "bypass",
+      memory: {
+        recentMessages: [],
+        relevantNotes: [],
+        preferences: [],
+        projects: [],
+      },
+    }),
+    PolicyBypassError,
+  );
+
+  const actions = await db
+    .select()
+    .from(agentActions)
+    .where(eq(agentActions.idempotencyKey, key));
+  assert.equal(actions.length, 0);
 });
