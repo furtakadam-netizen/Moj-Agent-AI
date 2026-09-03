@@ -49,7 +49,8 @@ export const SendAgentMessageBody = zod.object({
   "content": zod.string()
 })),
   "relevantNotes": zod.array(zod.string()),
-  "preferences": zod.array(zod.string())
+  "preferences": zod.array(zod.string()),
+  "projects": zod.array(zod.string())
 })
 })
 
@@ -63,7 +64,7 @@ export const SendAgentMessageResponse = zod.object({
   "summary": zod.string(),
   "data": zod.record(zod.string(), zod.unknown())
 })),
-  "memoryUsed": zod.int(),
+  "memoryUsed": zod.number(),
   "memoryPolicy": zod.string()
 })
 
@@ -86,7 +87,7 @@ export const SearchFlightsBody = zod.object({
   "origin": zod.string().min(searchFlightsBodyOriginMin).max(searchFlightsBodyOriginMax),
   "destination": zod.string().min(searchFlightsBodyDestinationMin).max(searchFlightsBodyDestinationMax),
   "departureDate": zod.coerce.date(),
-  "adults": zod.int().min(1).max(searchFlightsBodyAdultsMax)
+  "adults": zod.number().min(1).max(searchFlightsBodyAdultsMax)
 })
 
 export const searchFlightsResponseQueryOriginMin = 3;
@@ -107,7 +108,7 @@ export const SearchFlightsResponse = zod.object({
   "departure": zod.string(),
   "arrival": zod.string(),
   "duration": zod.string(),
-  "stops": zod.int(),
+  "stops": zod.number(),
   "price": zod.number(),
   "currency": zod.string(),
   "source": zod.enum(['LIVE_API_OFFER', 'DEMO_OFFER']),
@@ -119,7 +120,7 @@ export const SearchFlightsResponse = zod.object({
   "origin": zod.string().min(searchFlightsResponseQueryOriginMin).max(searchFlightsResponseQueryOriginMax),
   "destination": zod.string().min(searchFlightsResponseQueryDestinationMin).max(searchFlightsResponseQueryDestinationMax),
   "departureDate": zod.coerce.date(),
-  "adults": zod.int().min(1).max(searchFlightsResponseQueryAdultsMax)
+  "adults": zod.number().min(1).max(searchFlightsResponseQueryAdultsMax)
 })
 })
 

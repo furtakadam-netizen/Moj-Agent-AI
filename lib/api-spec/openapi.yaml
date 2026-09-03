@@ -137,7 +137,11 @@ components:
           type: array
           items:
             type: string
-      required: [recentMessages, relevantNotes, preferences]
+        projects:
+          type: array
+          items:
+            type: string
+      required: [recentMessages, relevantNotes, preferences, projects]
     MemoryMessage:
       type: object
       properties:
@@ -185,7 +189,7 @@ components:
           items:
             $ref: "#/components/schemas/ToolResult"
         memoryUsed:
-          type: integer
+          type: number
         memoryPolicy:
           type: string
       required: [reply, intent, toolResults, memoryUsed, memoryPolicy]
@@ -204,7 +208,7 @@ components:
           type: string
           format: date
         adults:
-          type: integer
+          type: number
           minimum: 1
           maximum: 9
       required: [origin, destination, departureDate, adults]
@@ -224,7 +228,7 @@ components:
         duration:
           type: string
         stops:
-          type: integer
+          type: number
         price:
           type: number
         currency:

@@ -58,6 +58,7 @@ export interface MemoryContext {
   recentMessages: MemoryMessage[];
   relevantNotes: string[];
   preferences: string[];
+  projects: string[];
 }
 
 export interface AgentMessageInput {
