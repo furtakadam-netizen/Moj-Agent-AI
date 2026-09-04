@@ -1,0 +1,155 @@
+Kontynuuj budowę projektu „Mój Agent AI” od aktualnego stanu. Nie wykonuj teraz kolejnego requestu do OpenAI i nie wracaj do szerokiego audytu fundamentów.
+
+Najpierw odczytaj zapisany snapshot ostatniego 429 wyłącznie po to, aby ustalić, czy nadal jest to:
+
+insufficient_quota
+credit_balance_exhausted
+
+czy inny rodzaj 429.
+
+Jeżeli nadal jest to problem billing/quota po stronie OpenAI, potraktuj go jako zewnętrzną blokadę i NIE zużywaj kolejnych kredytów Replit na analizowanie tego samego problemu. Kod obsługi trwałego błędu jest już wdrożony i przetestowany.
+
+Następnie przejdź bezpośrednio do budowy następnej REALNEJ możliwości agenta, która nie wymaga działającego OpenAI API do samej implementacji.
+
+Następny etap: HUMAN ACTION jako prawdziwe narzędzie agenta
+
+Obecny Human Gateway nie może ograniczać człowieka do APPROVE/REJECT.
+
+Zbuduj minimalny, trwały mechanizm, dzięki któremu agent może zatrzymać konkretną część zadania i poprosić człowieka o wykonanie czynności, której sam nie może wykonać.
+
+Przykładowe sytuacje:
+
+* zalogowanie się do usługi;
+* przejście CAPTCHA lub MFA;
+* wykonanie czynności fizycznej;
+* odczytanie informacji widocznej tylko użytkownikowi;
+* wykonanie działania na telefonie;
+* przesłanie zdjęcia/pliku;
+* wpisanie kodu;
+* potwierdzenie rzeczywistego rezultatu;
+* wykonanie czynności w aplikacji, do której agent nie ma integracji.
+
+To musi być semantycznie inne niż approval.
+
+Wprowadź przynajmniej rozróżnienie:
+
+HUMAN_APPROVAL
+HUMAN_ACTION
+
+Dla HUMAN_ACTION przechowuj trwale co najmniej:
+
+requestId
+planId
+stepId
+status
+instruction
+reason
+expectedResult
+createdAt
+completedAt
+result
+
+Wykorzystaj istniejącą bazę i Human Gateway. Nie twórz osobnego drugiego systemu, jeśli obecny schemat można bezpiecznie rozszerzyć.
+
+Wymagany przepływ
+
+Agent powinien móc dojść do sytuacji:
+
+plan
+→ potrzebna czynność człowieka
+→ HUMAN_ACTION WAITING
+
+Wtedy:
+
+* cały plan nie może być fałszywie oznaczony jako FAILED;
+* zależna część planu zostaje wstrzymana;
+* stan oczekiwania jest trwały;
+* restart backendu nie może zgubić oczekującej prośby;
+* frontend/API musi pozwolić użytkownikowi zobaczyć dokładną instrukcję;
+* użytkownik może przesłać wynik;
+* wynik zostaje zapisany;
+* plan staje się gotowy do wznowienia od miejsca zatrzymania;
+* nie rozpoczynamy zadania od początku;
+* wynik człowieka trafia do kontekstu dalszej decyzji Orchestratora.
+
+Jeżeli model jest chwilowo niedostępny z powodu quota, implementacja i test mechanizmu mogą używać kontrolowanego fixture/testowego wejścia. Nie udawaj jednak, że było to prawdziwe wywołanie modelu.
+
+Minimalny interfejs
+
+Nie buduj rozbudowanego UI.
+
+W istniejącym workspace pokaż oczekujące HUMAN_ACTION:
+
+* co mam zrobić;
+* dlaczego;
+* czego agent oczekuje jako wyniku;
+* pole do przekazania wyniku;
+* przycisk zakończenia czynności.
+
+Backend powinien posiadać odpowiedni endpoint do odczytu oczekujących human actions i przekazania rezultatu.
+
+Nie przebudowuj całego frontendu.
+
+Koszt i zakres
+
+Od tego etapu obowiązuje zasada:
+
+każda większa zmiana musi dawać agentowi nową realną możliwość.
+
+Nie wykonuj kolejnego pełnego audytu.
+
+Nie uruchamiaj bez potrzeby dziesiątek testów.
+
+Nie przebudowuj:
+
+* Policy Engine;
+* Action Gateway;
+* Persistent Runner;
+* Evidence;
+
+jeżeli nie jest to konieczne do HUMAN_ACTION.
+
+Wykorzystuj istniejące komponenty.
+
+Dodaj tylko testy dla nowego zachowania i wykonaj minimalną weryfikację potrzebną do stwierdzenia, że mechanizm działa.
+
+Kryterium ukończenia
+
+Etap jest ukończony, jeśli da się pokazać kontrolowany przepływ:
+
+zadanie
+→ krok wymagający człowieka
+→ trwałe WAITING
+→ człowiek przekazuje wynik
+→ wynik jest zapisany
+→ plan zostaje wznowiony od właściwego miejsca
+
+Nie wymagaj prawdziwego OpenAI API do potwierdzenia mechaniki Human Action.
+
+Po ukończeniu odpowiedz krótko:
+
+1. jakie pliki zmieniłeś;
+2. jak reprezentowany jest HUMAN_ACTION;
+3. jak plan przechodzi w oczekiwanie;
+4. gdzie wynik człowieka jest zapisywany;
+5. jak następuje wznowienie planu;
+6. czy restart backendu zachowuje oczekiwanie;
+7. co użytkownik widzi na froncie;
+8. jaki kontrolowany test wykonałeś;
+9. jaką NOWĄ realną możliwość dostał agent;
+10. jaka jest następna najważniejsza funkcja zwiększająca jego użyteczność.
+
+Jeżeli podczas implementacji napotkasz barierę, której nie możesz sam usunąć, użyj:
+
+HUMAN ACTION REQUIRED
+
+Co mam zrobić:
+[…]
+
+Dlaczego:
+[…]
+
+Co mam Ci zwrócić:
+[…]
+
+Nie zatrzymuj całego etapu z powodu quota OpenAI, jeśli pozostałą część można zbudować bez niej.
