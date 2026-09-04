@@ -36,10 +36,15 @@ export async function executeAgentMessageAction(input: {
   const run = await runPersistentAction(
     input.idempotencyKey,
     "agent.message",
-    () => handleAgentMessage(input.message, input.memory),
+    (executionInput: { message: string; memory: MemoryContext }) =>
+      handleAgentMessage(executionInput.message, executionInput.memory),
     agentMessageVerifier,
     {
       maxAttempts: 2,
+      initialInput: {
+        message: input.message,
+        memory: input.memory,
+      },
       correctionPolicy: {
         decide: ({ verification }) =>
           verification.retrySameAllowed === true

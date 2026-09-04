@@ -1,6 +1,6 @@
 import { agentActions, agentTasks, db } from "@workspace/db";
 import { and, eq, inArray, lt, or, sql } from "drizzle-orm";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 const LEASE_MS = 5 * 60_000;
 const WAIT_MS = 50;
@@ -26,6 +26,39 @@ export interface EvidenceVerifier<T, E> {
   capture(result: T): E | Promise<E>;
   verify(result: T, evidence: E): VerificationResult | Promise<VerificationResult>;
 }
+
+export interface ActionEvidence<E> {
+  action: string;
+  timestamp: string;
+  status: "completed" | "failed";
+  inputHash: string;
+  outputHash: string;
+  verificationStatus: "verified" | "failed";
+  proof: E;
+}
+
+const digest = (value: unknown) =>
+  createHash("sha256").update(JSON.stringify(value ?? null)).digest("hex");
+
+const isVerifiedEvidence = (
+  value: unknown,
+  actionName: string,
+  result: unknown,
+): value is ActionEvidence<unknown> => {
+  if (value === null || typeof value !== "object") return false;
+  const evidence = value as Partial<ActionEvidence<unknown>>;
+  return (
+    evidence.action === actionName &&
+    typeof evidence.timestamp === "string" &&
+    !Number.isNaN(Date.parse(evidence.timestamp)) &&
+    evidence.status === "completed" &&
+    typeof evidence.inputHash === "string" &&
+    evidence.inputHash.length === 64 &&
+    evidence.outputHash === digest(result) &&
+    evidence.verificationStatus === "verified" &&
+    evidence.proof !== undefined
+  );
+};
 
 export class VerificationFailedError extends Error {
   constructor(message = "Action result verification failed") {
@@ -181,7 +214,7 @@ export async function runPersistentAction<T, E, I = undefined>(
       .returning();
 
     if (claimed) {
-      let evidence: E | undefined;
+      let evidence: ActionEvidence<E> | undefined;
       let executionFinished = false;
       const renewal =
         options.renewLease === false
@@ -207,14 +240,23 @@ export async function runPersistentAction<T, E, I = undefined>(
         const input = (claimed.correctionInput ?? options.initialInput) as I;
         const result = await execute(input);
         executionFinished = true;
-        evidence = await verifier.capture(result);
-        const verification = await verifier.verify(result, evidence);
+        const proof = await verifier.capture(result);
+        const verification = await verifier.verify(result, proof);
+        evidence = {
+          action: actionName,
+          timestamp: new Date().toISOString(),
+          status: verification.valid ? "completed" : "failed",
+          inputHash: digest(input),
+          outputHash: digest(result),
+          verificationStatus: verification.valid ? "verified" : "failed",
+          proof,
+        };
         if (!verification.valid) {
           let decision: CorrectionDecision<I> =
             (await options.correctionPolicy?.decide({
               attempt: claimed.attempts,
               input,
-              evidence,
+              evidence: proof,
               verification,
             })) ?? {
               strategy: "ABORT",
@@ -367,8 +409,8 @@ export async function runPersistentAction<T, E, I = undefined>(
     if (
       existing?.status === "completed" &&
       existing.verificationStatus === "verified" &&
-      existing.evidence !== null &&
-      existing.result !== null
+      existing.result !== null &&
+      isVerifiedEvidence(existing.evidence, actionName, existing.result)
     ) {
       return {
         taskId: task.id,

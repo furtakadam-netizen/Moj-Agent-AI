@@ -8,7 +8,7 @@ import type { EvidenceVerifier } from "../runner/persistent-runner";
 export interface AgentMessageEvidence {
   kind: "result_sha256";
   algorithm: "sha256";
-  digest: string;
+  outputHash: string;
 }
 
 const digestResult = (result: AgentMessageResponse) =>
@@ -22,7 +22,7 @@ export const agentMessageVerifier: EvidenceVerifier<
     return {
       kind: "result_sha256",
       algorithm: "sha256",
-      digest: digestResult(result),
+      outputHash: digestResult(result),
     };
   },
   verify(result, evidence) {
@@ -30,7 +30,7 @@ export const agentMessageVerifier: EvidenceVerifier<
     const digestValid =
       evidence.kind === "result_sha256" &&
       evidence.algorithm === "sha256" &&
-      evidence.digest === digestResult(result);
+      evidence.outputHash === digestResult(result);
 
     return schemaValid && digestValid
       ? { valid: true }

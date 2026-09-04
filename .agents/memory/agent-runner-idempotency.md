@@ -25,7 +25,7 @@ Action może otrzymać status `completed` dopiero po zapisaniu obiektywnego dowo
 
 **Why:** Sam sukces wykonawcy nie dowodzi poprawności rezultatu; trwały runner musi odróżniać wykonanie od potwierdzonego wykonania.
 
-**How to apply:** Każdy typ akcji dostarcza generator dowodu i niezależny weryfikator. PostgreSQL musi wymuszać, że `completed` ma jednocześnie `verified`, niepusty evidence i wynik; replay ponownie sprawdza ten invariant. Finalizacja nadal wymaga aktualnego fencing tokenu.
+**How to apply:** Każdy typ akcji dostarcza generator dowodu i niezależny weryfikator. Trwała koperta evidence zawiera akcję, czas, status, hashe wejścia i wyjścia, status weryfikacji oraz dowód bez zapisywania treści wejścia. PostgreSQL wymusza, że `completed` ma jednocześnie `verified`, niepusty evidence i wynik; replay waliduje także strukturę koperty i hash wyniku. Finalizacja nadal wymaga aktualnego fencing tokenu.
 
 Po nieudanej weryfikacji correction policy wybiera jawnie jedną z pięciu strategii. Retry i replan zachowują pierwotny klucz idempotencji oraz mają trwały limit prób; `REQUEST_HUMAN` i `ABORT` są terminalne.
 

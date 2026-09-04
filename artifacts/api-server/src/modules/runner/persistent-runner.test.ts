@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -29,6 +29,8 @@ import {
 } from "./persistent-runner";
 
 const keys: string[] = [];
+const hash = (value: unknown) =>
+  createHash("sha256").update(JSON.stringify(value ?? null)).digest("hex");
 const verifier: EvidenceVerifier<{ value: string }, { digest: string }> = {
   capture: (result) => ({ digest: result.value }),
   verify: (result, evidence) => ({
@@ -122,7 +124,20 @@ test("executes once and replays the persisted result", async () => {
   assert.equal(action?.status, "completed");
   assert.equal(action?.attempts, 1);
   assert.deepEqual(action?.result, { value: "stored" });
-  assert.deepEqual(action?.evidence, { digest: "stored" });
+  assert.deepEqual(action?.evidence, {
+    action: "test.action",
+    timestamp: (action?.evidence as { timestamp: string }).timestamp,
+    status: "completed",
+    inputHash: hash(undefined),
+    outputHash: hash({ value: "stored" }),
+    verificationStatus: "verified",
+    proof: { digest: "stored" },
+  });
+  assert.ok(
+    !Number.isNaN(
+      Date.parse((action?.evidence as { timestamp: string }).timestamp),
+    ),
+  );
   assert.equal(action?.verificationStatus, "verified");
 });
 
@@ -245,7 +260,15 @@ test("verification failure stores evidence and marks the action failed", async (
   assert.equal(action?.status, "failed");
   assert.equal(action?.verificationStatus, "failed");
   assert.equal(action?.verificationError, "objective check failed");
-  assert.deepEqual(action?.evidence, { observed: "unverified" });
+  assert.deepEqual(action?.evidence, {
+    action: "test.action",
+    timestamp: (action?.evidence as { timestamp: string }).timestamp,
+    status: "failed",
+    inputHash: hash(undefined),
+    outputHash: hash({ value: "unverified" }),
+    verificationStatus: "failed",
+    proof: { observed: "unverified" },
+  });
   assert.equal(action?.result, null);
 });
 
@@ -799,6 +822,32 @@ test("database rejects completed actions without verified evidence", async () =>
       result: { value: "bypass" },
       verificationStatus: "not_run",
     }),
+  );
+});
+
+test("replay denies a completed action with unverifiable evidence", async () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+  const [task] = await db.insert(agentTasks).values({ idempotencyKey: key }).returning();
+  assert.ok(task);
+  await db.insert(agentActions).values({
+    taskId: task.id,
+    name: "test.action",
+    idempotencyKey: key,
+    status: "completed",
+    result: { value: "tampered" },
+    evidence: { digest: "not-an-audit-envelope" },
+    verificationStatus: "verified",
+  });
+
+  await assert.rejects(
+    runPersistentAction(
+      key,
+      "test.action",
+      async () => ({ value: "must-not-run" }),
+      verifier,
+    ),
+    VerificationFailedError,
   );
 });
 
