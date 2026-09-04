@@ -1,0 +1,132 @@
+PLAN ZATWIERDZONY.
+
+Przechodzimy teraz WYŁĄCZNIE do implementacji problemu B:
+
+B — CANONICAL JSON / HASHING
+
+Nie implementuj w tej turze żadnego innego problemu.
+
+NIE zmieniaj:
+
+* authentication;
+* ownership;
+* rate limiting;
+* MemoryContext retention;
+* Policy compositional enforcement;
+* authorization state;
+* Human Gateway;
+* key rotation;
+* KMS/HSM/WORM;
+* żadnych nowych funkcji produktowych.
+
+Cel
+
+Wprowadź jedną, spójną kanoniczną serializację JSON dla wszystkich operacji, w których kolejność kluczy nie powinna wpływać na integralność:
+
+* inputHash;
+* outputHash;
+* payload binding;
+* agent message verification;
+* HMAC;
+* replay;
+* restart verification.
+
+Semantycznie identyczne obiekty z inną kolejnością kluczy muszą generować identyczny digest.
+
+JSONB PostgreSQL nie może powodować fałszywego failure po zapisie i ponownym odczycie.
+
+Wymagania
+
+1. Najpierw zidentyfikuj wszystkie obecne miejsca hashujących/digestujących dane.
+2. Usuń rozproszone użycie zwykłego JSON.stringify() tam, gdzie wpływa ono na integralność lub idempotency.
+3. Utwórz jedną wspólną funkcję canonical serialization/digest.
+4. Zachowaj poprawną obsługę:
+    * obiektów;
+    * zagnieżdżonych obiektów;
+    * tablic;
+    * null;
+    * wartości przechodzących przez JSON/JSONB;
+    * Date/toJSON zgodnie z rzeczywistym kontraktem danych.
+5. Nie zmieniaj semantyki payloadów.
+6. Nie akceptuj faktycznie zmienionych danych tylko dlatego, że są „podobne”.
+7. HMAC ma pozostać fail-closed.
+8. Identity binding ma pozostać bez zmian semantycznych.
+9. Lease/fencing, idempotency, correction i Human Gateway mają nadal działać dokładnie tak jak wcześniej.
+
+Kompatybilność
+
+Przeanalizuj istniejące zapisane Evidence i hashy.
+
+Jeżeli zmiana formatu digestu powoduje problem kompatybilności, NIE rozwiązuj go przez osłabienie verification.
+
+Zaproponuj wersjonowanie digestu, jeśli jest konieczne.
+
+Nie usuwaj starego mechanizmu bez sprawdzenia istniejących danych.
+
+TESTY — obowiązkowe
+
+Dodaj testy:
+
+1. Ten sam obiekt z inną kolejnością kluczy → identyczny digest.
+2. Zagnieżdżony obiekt z inną kolejnością kluczy → identyczny digest.
+3. Wielopolowy AgentMessageResponse:
+    * policz hash;
+    * zapisz przez PostgreSQL JSONB;
+    * odczytaj;
+    * zweryfikuj;
+    * digest musi być identyczny.
+4. Restart/replay wielopolowego wyniku.
+5. Wynik zawierający daty.
+6. Rzeczywista zmiana wartości → verification failure.
+7. Zmiana wartości z zachowaniem kolejności kluczy → verification failure.
+8. Zmiana kolejności kluczy bez zmiany semantyki → brak failure.
+9. HMAC nadal wykrywa zmianę danych.
+10. Istniejące testy idempotency nadal przechodzą.
+
+Ważne
+
+Nie wystarczy naprawić jednego miejsca.
+
+Wykonaj wyszukiwanie po całym workspace pod kątem:
+
+* JSON.stringify(
+* JSON.parse(
+* createHash
+* sha256
+* digest(
+* inputHash
+* outputHash
+* payload binding
+* verifier
+* HMAC
+
+i sprawdź, czy gdziekolwiek nadal istnieje alternatywna serializacja używana do integralności.
+
+Po implementacji
+
+Uruchom:
+
+* pełny test suite;
+* wszystkie nowe testy adversarial;
+* typecheck całego workspace;
+* git diff --check.
+
+Nie przechodź do problemu A ani żadnego kolejnego problemu.
+
+Na końcu raport:
+
+A. zmienione pliki;
+B. dokładne zmiany;
+C. używana teraz kanoniczna ścieżka digestowania;
+D. kompatybilność ze starymi Evidence;
+E. nowe invariants;
+F. wyniki wszystkich testów;
+G. typecheck;
+H. git diff --check;
+I. czy znaleziono jeszcze jakiekolwiek użycie niekanonicznego JSON.stringify do celów integralności.
+
+Jeżeli wszystkie kryteria przejdą, zakończ:
+
+„B — CANONICAL JSON: PASS. Gotowe do osobnego audytu A.”
+
+Nie implementuj A w tej turze.
