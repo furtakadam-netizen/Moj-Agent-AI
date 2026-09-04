@@ -309,6 +309,7 @@ export interface ResearchStateSummary {
 type ResearchSlotDefinition = {
   id: string;
   requirement: string;
+  kind: "EVIDENCE_REQUIREMENT" | "DERIVED_OUTPUT";
   queryTerms: string[];
   requestPattern?: RegExp;
   evidencePattern: RegExp;
@@ -317,14 +318,17 @@ type ResearchSlotDefinition = {
 const RESEARCH_FOCUSES: ResearchSlotDefinition[] = [
   {
     id: "comparison",
-    requirement: "comparison",
-    queryTerms: ["comparison", "alternatives"],
+    requirement: "factual comparison inputs",
+    kind: "EVIDENCE_REQUIREMENT",
+    queryTerms: ["specifications", "features"],
     requestPattern: /\b(porówn\w*|compare\w*|alternat\w*|różnic\w*|versus|vs)\b/i,
-    evidencePattern: /\b(porówn\w*|compare\w*|alternat\w*|różnic\w*|versus|vs)\b/i,
+    evidencePattern:
+      /\b(specyfik\w*|parametr\w*|funkcj\w*|cech\w*|specification\w*|feature\w*|model\w*|display|screen|camera|battery|processor|storage|memory|price|pricing|available|availability)\b/i,
   },
   {
     id: "pricing",
     requirement: "price",
+    kind: "EVIDENCE_REQUIREMENT",
     queryTerms: ["price", "pricing"],
     requestPattern: /\b(cen\w*|koszt\w*|price\w*|pricing|cost\w*)\b/i,
     evidencePattern: /\b(cen\w*|koszt\w*|price\w*|pricing|cost\w*|\$|€|eur)\b/i,
@@ -332,6 +336,7 @@ const RESEARCH_FOCUSES: ResearchSlotDefinition[] = [
   {
     id: "availability",
     requirement: "availability",
+    kind: "EVIDENCE_REQUIREMENT",
     queryTerms: ["availability", "available"],
     requestPattern: /\b(dostęp\w*|availability|available|ofert\w*|offer\w*)\b/i,
     evidencePattern: /\b(dostęp\w*|availability|available|ofert\w*|offer\w*|plan\w*)\b/i,
@@ -339,6 +344,7 @@ const RESEARCH_FOCUSES: ResearchSlotDefinition[] = [
   {
     id: "location",
     requirement: "market/country",
+    kind: "EVIDENCE_REQUIREMENT",
     queryTerms: ["market", "region"],
     requestPattern: /\b(europ\w*|polsk\w*|holandi\w*|region\w*|country|countries|market)\b/i,
     evidencePattern: /\b(europ\w*|polsk\w*|holandi\w*|region\w*|country|countries|market)\b/i,
@@ -346,6 +352,7 @@ const RESEARCH_FOCUSES: ResearchSlotDefinition[] = [
   {
     id: "specification",
     requirement: "specification",
+    kind: "EVIDENCE_REQUIREMENT",
     queryTerms: ["specifications", "features"],
     requestPattern: /\b(specyfik\w*|parametr\w*|funkcj\w*|cech\w*|specification\w*|feature\w*)\b/i,
     evidencePattern: /\b(specyfik\w*|parametr\w*|funkcj\w*|cech\w*|specification\w*|feature\w*)\b/i,
@@ -353,6 +360,7 @@ const RESEARCH_FOCUSES: ResearchSlotDefinition[] = [
   {
     id: "recommendation",
     requirement: "recommendation",
+    kind: "DERIVED_OUTPUT",
     queryTerms: ["review", "recommendation"],
     requestPattern: /\b(poleć\w*|rekomend\w*|wybierz\w*|najlepsz\w*|recommend\w*|best)\b/i,
     evidencePattern: /\b(poleć\w*|rekomend\w*|wybierz\w*|najlepsz\w*|recommend\w*|best|review)\b/i,
@@ -360,6 +368,7 @@ const RESEARCH_FOCUSES: ResearchSlotDefinition[] = [
   {
     id: "documentation",
     requirement: "documentation",
+    kind: "EVIDENCE_REQUIREMENT",
     queryTerms: ["official", "documentation"],
     requestPattern: /\b(dokument\w*|dokumentac\w*|instrukcj\w*|documentation|docs|manual)\b/i,
     evidencePattern: /\b(dokument\w*|dokumentac\w*|instrukcj\w*|documentation|docs|manual|reference|api)\b/i,
@@ -370,6 +379,7 @@ const MARKET_SLOTS: ResearchSlotDefinition[] = [
   {
     id: "market:poland",
     requirement: "market/country: Poland",
+    kind: "EVIDENCE_REQUIREMENT",
     queryTerms: ["Poland", "Polish"],
     requestPattern: /\b(polsk\w*|poland)\b/i,
     evidencePattern: /\b(polsk\w*|poland|polish)\b/i,
@@ -377,6 +387,7 @@ const MARKET_SLOTS: ResearchSlotDefinition[] = [
   {
     id: "market:netherlands",
     requirement: "market/country: Netherlands",
+    kind: "EVIDENCE_REQUIREMENT",
     queryTerms: ["Netherlands", "Dutch"],
     requestPattern: /\b(holandi\w*|netherlands|dutch)\b/i,
     evidencePattern: /\b(holandi\w*|netherlands|dutch)\b/i,
@@ -384,6 +395,7 @@ const MARKET_SLOTS: ResearchSlotDefinition[] = [
   {
     id: "market:germany",
     requirement: "market/country: Germany",
+    kind: "EVIDENCE_REQUIREMENT",
     queryTerms: ["Germany", "German"],
     requestPattern: /\b(niemc\w*|germany|german)\b/i,
     evidencePattern: /\b(niemc\w*|germany|german)\b/i,
@@ -391,6 +403,7 @@ const MARKET_SLOTS: ResearchSlotDefinition[] = [
   {
     id: "market:france",
     requirement: "market/country: France",
+    kind: "EVIDENCE_REQUIREMENT",
     queryTerms: ["France", "French"],
     requestPattern: /\b(franc\w*|france|french)\b/i,
     evidencePattern: /\b(franc\w*|france|french)\b/i,
@@ -400,6 +413,7 @@ const MARKET_SLOTS: ResearchSlotDefinition[] = [
 const SOURCES_SLOT: ResearchSlotDefinition = {
   id: "sources",
   requirement: "sources",
+  kind: "EVIDENCE_REQUIREMENT",
   queryTerms: ["official", "source"],
   evidencePattern: /https?:\/\//i,
 };
@@ -505,11 +519,11 @@ const requestedResearchSlots = (
   const explicitMarkets = MARKET_SLOTS.filter((slot) =>
     slot.requestPattern?.test(request),
   );
-  const slots = RESEARCH_FOCUSES.filter((focus) =>
-    focus.requestPattern?.test(request),
-  ).filter(
-    (focus) => focus.id !== "location" || explicitMarkets.length < 2,
-  );
+  const slots = RESEARCH_FOCUSES.filter(
+    (focus) =>
+      focus.kind === "EVIDENCE_REQUIREMENT" &&
+      focus.requestPattern?.test(request),
+  ).filter((focus) => focus.id !== "location" || explicitMarkets.length < 2);
   if (explicitMarkets.length >= 2) slots.push(...explicitMarkets);
   if (!slots.some((slot) => slot.id === "sources")) slots.push(SOURCES_SLOT);
   return slots;

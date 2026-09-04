@@ -213,7 +213,7 @@ test("no-model fallback continues research across multiple real sources", async 
   try {
     const result = await createTaskPlan({
       message:
-        "MDN Web Docs HTTP response status codes compare sources",
+        "MDN Web Docs HTTP response status codes compare sources Europe",
       memory,
       idempotencyKey: key,
     });
@@ -259,7 +259,7 @@ test("no-model fallback continues research across multiple real sources", async 
     );
     const researchContext = {
       originalRequest:
-        "MDN Web Docs HTTP response status codes compare sources",
+        "MDN Web Docs HTTP response status codes compare sources Europe",
       plan: [],
       memory,
     };
@@ -301,6 +301,26 @@ test("no-model fallback continues research across multiple real sources", async 
       process.env.AI_INTEGRATIONS_OPENAI_API_KEY = originalIntegrationKey;
     }
   }
+});
+
+test("research slots keep recommendation as a derived output", () => {
+  const state = evaluateResearchState({
+    originalRequest:
+      "Znajdź najlepszy telefon Samsung dostępny obecnie w Europie, porównaj ceny i podaj źródła.",
+    plan: [],
+    stepResults: [],
+    memory,
+  });
+
+  assert.deepEqual(
+    state.slots.map((slot) => slot.id),
+    ["comparison", "pricing", "availability", "location", "sources"],
+  );
+  assert.equal(
+    state.slots.find((slot) => slot.id === "comparison")?.requirement,
+    "factual comparison inputs",
+  );
+  assert.equal(state.slots.some((slot) => slot.id === "recommendation"), false);
 });
 
 test("real Samsung research compacts the request and avoids access pages", async () => {
