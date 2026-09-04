@@ -198,6 +198,74 @@ test("generic current product research starts with search and can choose a sourc
   }
 });
 
+test("no-model fallback continues research across multiple real sources", async () => {
+  const key = `iterative-web-research-${randomUUID()}`;
+  planKeys.push(key);
+  const originalApiKey = process.env.OPENAI_API_KEY;
+  const originalIntegrationKey = process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  delete process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+  setModelDecisionProviderForTests(undefined);
+
+  try {
+    const result = await createTaskPlan({
+      message:
+        "Znajdź aktualną dokumentację IANA example domains, sprawdź dostępność usług i podaj źródła.",
+      memory,
+      idempotencyKey: key,
+    });
+
+    assert.equal(result.status, "COMPLETED", JSON.stringify(result.failureInfo));
+    const researchSteps = result.steps.filter(
+      (step) => step.toolName === "web.search" || step.toolName === "web.fetch",
+    );
+    const searches = researchSteps.filter((step) => step.toolName === "web.search");
+    const fetches = researchSteps.filter((step) => step.toolName === "web.fetch");
+    const fetchedUrls = new Set(
+      fetches
+        .map((step) =>
+          step.result && typeof step.result === "object" && !Array.isArray(step.result)
+            ? (step.result as { url?: unknown }).url
+            : undefined,
+        )
+        .filter((url): url is string => typeof url === "string"),
+    );
+
+    assert.ok(searches.length >= 2, "fallback should perform a follow-up search");
+    assert.ok(fetches.length >= 2, "fallback should verify multiple sources");
+    assert.ok(fetchedUrls.size >= 2, "sources should have distinct URLs");
+    assert.equal(
+      fetches.every(
+        (step) =>
+          step.result &&
+          typeof step.result === "object" &&
+          (step.result as { trustBoundary?: string }).trustBoundary ===
+            "UNTRUSTED_WEB_CONTENT",
+      ),
+      true,
+    );
+    assert.equal(
+      researchSteps.every((step) => step.status === "COMPLETED"),
+      true,
+    );
+
+    for (let sequence = 1; sequence <= researchSteps.length + 1; sequence += 1) {
+      actionKeys.push(`plan:${result.planId}:decision:${sequence}`);
+    }
+    for (const step of result.steps) {
+      actionKeys.push(`plan:${result.planId}:step:${step.id}`);
+    }
+  } finally {
+    if (originalApiKey === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = originalApiKey;
+    if (originalIntegrationKey === undefined) {
+      delete process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+    } else {
+      process.env.AI_INTEGRATIONS_OPENAI_API_KEY = originalIntegrationKey;
+    }
+  }
+});
+
 test("real Samsung research compacts the request and avoids access pages", async () => {
   const truncatedQuery =
     "Znajdź dla siebie najlepszy telefon Samsung dostępny obecnie w Europie, który będzie Twoim docelowym urządzeniem jako lokalnego agenta AI.\n\nTo ma być telefon dla Ciebie — wybieraj go pod kątem możl...";

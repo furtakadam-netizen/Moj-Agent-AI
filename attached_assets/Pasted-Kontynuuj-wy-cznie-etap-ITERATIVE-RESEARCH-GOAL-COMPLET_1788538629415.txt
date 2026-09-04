@@ -1,0 +1,322 @@
+Kontynuuj wyłącznie etap:
+
+ITERATIVE RESEARCH / GOAL COMPLETION MVP
+
+Nie wykonuj szerokiego audytu i nie zmieniaj:
+
+* jakości web.search;
+* parsera Bing RSS;
+* web.fetch;
+* Androida;
+* Local Bridge;
+* pamięci;
+* Gmaila;
+* UI, jeśli nie jest to konieczne;
+* Evidence architecture.
+
+Problem
+
+Fallback nadal może zakończyć research po pierwszym:
+
+web.search
+→ web.fetch
+
+mimo że cel użytkownika nadal nie został osiągnięty.
+
+Chcemy minimalnej zmiany dającej największy wzrost autonomii bez LLM.
+
+Wnioski z niezależnej analizy Claude + Grok + Qwen + Mistral
+
+Nie buduj dużego research frameworka.
+
+W tej wersji wdrażamy wyłącznie:
+
+* MISSING
+* PARTIAL
+* CONFIRMED
+* per-slot attempts
+* global action budget
+* stagnation detection
+* deduplikację query/URL
+* ograniczony wybór kilku zróżnicowanych źródeł
+* PARTIAL_RESULT, jeśli cel nie został pokryty
+
+Nie wdrażaj teraz:
+
+* STALE
+* CONFLICT
+* UNAVAILABLE
+* TTL
+* source ranking
+* pełnego SKU/variant matching
+* cross-slot consistency
+* multi-source confirmation
+* nowej ontologii
+* nowego frameworka
+
+Minimalny Research State
+
+Preferuj rozszerzenie istniejącego fallbacku i istniejącego Evidence zamiast tworzenia nowego subsystemu.
+
+Minimalnie:
+
+ResearchSlot:
+
+* id
+* query / requirement
+* status: MISSING | PARTIAL | CONFIRMED
+* attempts
+* usedQueryHashes
+* visitedUrls
+
+Evidence:
+
+* wykorzystuj istniejące Evidence;
+* zachowaj URL/source dla informacji użytej do pokrycia slotu.
+
+ResearchState:
+
+* slots
+* totalActions
+* stagnationCounter
+
+Nie twórz nowej warstwy provenance, jeśli istniejące Evidence już przechowuje źródło.
+
+Główna zasada
+
+Po każdym web.search lub web.fetch fallback musi odpowiedzieć:
+
+„Czy cel użytkownika jest już wystarczająco pokryty?”
+
+NIE:
+
+„Czy wykonałem już jakieś narzędzie?”
+
+Tworzenie slotów
+
+Deterministycznie utwórz prosty zestaw requirements z celu użytkownika.
+
+Nie buduj ontologii.
+
+Dla jawnie złożonych celów rozróżniaj podstawowe wymagania, np.:
+
+* comparison
+* price
+* availability
+* market/country
+* specification
+* recommendation
+* sources
+
+Jeżeli użytkownik jawnie podaje kilka rynków, nie spłaszczaj ich do jednego ogólnego slotu.
+
+Przykład:
+
+„ceny i dostępność w Polsce i Holandii”
+
+powinno skutkować logicznym rozróżnieniem braków dla PL i NL.
+
+Nie hardkoduj Samsunga ani telefonów.
+
+Pętla
+
+Docelowa logika:
+
+while budget remains:
+
+1. evaluate current goal coverage
+2. if all required slots are CONFIRMED:
+    → COMPLETE / final synthesis
+3. if stagnation threshold reached:
+    → PARTIAL_RESULT
+4. wybierz najważniejszy slot w stanie:
+    MISSING lub PARTIAL
+5. jeśli istnieje sensowny, jeszcze nieodwiedzony URL z wyników search:
+    → web.fetch
+6. jeśli nie:
+    → wygeneruj deterministyczne query dla brakującego slotu
+    → web.search
+7. po wyniku:
+    → update slot
+    → measure progress
+    → continue
+
+Jeśli budżet się skończy:
+→ PARTIAL_RESULT
+
+Bardzo ważne
+
+NIGDY nie rób:
+
+PARTIAL → CONFIRMED
+
+tylko dlatego, że skończyły się próby.
+
+Jeśli slot pozostaje PARTIAL po wyczerpaniu prób:
+
+→ pozostaje PARTIAL
+→ całe zadanie może zakończyć się PARTIAL_RESULT
+
+Nie udawaj pełnego sukcesu.
+
+Evidence sufficient
+
+Na MVP:
+
+slot może być CONFIRMED, jeśli istnieje przynajmniej jeden użyteczny Evidence rezultat, który:
+
+* pochodzi z rzeczywistego web.fetch;
+* odpowiada wymaganiu slotu;
+* pochodzi z właściwego rynku/kontekstu, jeśli taki został jawnie wymagany;
+* nie jest tylko pustą wzmianką.
+
+Nie buduj teraz rozbudowanego parsera jakości.
+
+Wybór źródeł
+
+Nie fetchuj wszystkich wyników search.
+
+Dla jednego slotu:
+
+* maksymalnie kilka sensownych URL-i;
+* preferuj różne domeny;
+* pomijaj już odwiedzone URL-e;
+* wykorzystaj istniejący filtr stron typu login/dashboard/account;
+* nie hardkoduj sklepów ani konkretnych domen.
+
+Anti-loop
+
+Zapamiętuj w obrębie planu:
+
+* query hash;
+* visited URL.
+
+Nie wykonuj identycznego query ponownie.
+
+Nie fetchuj ponownie tego samego URL bez konkretnej przyczyny.
+
+Stagnation
+
+Jeśli 2 kolejne akcje researchowe nie zwiększą liczby CONFIRMED slotów ani nie poprawią MISSING → PARTIAL:
+
+→ uznaj stagnację
+→ PARTIAL_RESULT
+
+Nie zużywaj reszty budżetu bez postępu.
+
+Limity MVP
+
+Na start:
+
+* global research actions: 8–10
+* attempts per slot: max 3
+* stagnation threshold: 2 kolejne akcje bez progressu
+* max kilka zróżnicowanych fetch URL-i na slot
+
+Jeśli istniejący mechanizm budżetów może to obsłużyć, użyj go zamiast tworzenia drugiego systemu.
+
+Progress
+
+Progress oznacza realną zmianę stanu:
+
+MISSING → PARTIAL
+
+lub
+
+PARTIAL → CONFIRMED
+
+lub
+
+MISSING → CONFIRMED
+
+Samo wykonanie kolejnego search/fetch NIE jest progress.
+
+Provider niedostępny
+
+OpenAI może nadal zwracać:
+
+credit_balance_exhausted
+
+Ten etap ma działać bez modelu.
+
+Nie używaj OpenAI do pętli.
+
+Nie udawaj source: model.
+
+Fallback pozostaje fallbackiem.
+
+PARTIAL_RESULT
+
+Jeśli goal nie został w pełni pokryty:
+
+zwróć PARTIAL_RESULT zawierający:
+
+* co udało się potwierdzić;
+* jakie źródła zostały użyte;
+* które wymagania są nadal PARTIAL/MISSING;
+* dlaczego research został zatrzymany:
+    * budget
+    * stagnation
+    * brak nowych źródeł
+
+Test
+
+Nie wykonuj szerokiego audytu.
+
+Wykonaj jeden controlled test z prawdziwym internetem, który wymaga więcej niż jednego elementu informacji i więcej niż jednego kroku researchowego.
+
+Test musi pokazać sekwencję co najmniej:
+
+web.search
+→ web.fetch
+→ evaluate coverage
+→ nadal missing/partial
+→ kolejne web.search lub web.fetch
+→ evaluate coverage
+
+Nie używaj mocked search results.
+
+Nie używaj OpenAI.
+
+HTTP 200 samo w sobie nie jest sukcesem.
+
+Kryterium ukończenia
+
+Etap jest zakończony dopiero, gdy fallback potrafi:
+
+A)
+kontynuować research po pierwszym fetchu, jeśli cel nie jest jeszcze pokryty;
+
+B)
+zatrzymać się przy pełnym pokryciu celu;
+
+albo
+
+C)
+zatrzymać się przy stagnacji/budżecie i zwrócić uczciwy PARTIAL_RESULT.
+
+Raport
+
+Podaj:
+
+1. dlaczego fallback wcześniej kończył po pierwszym fetchu;
+2. pliki zmienione;
+3. minimalny ResearchState;
+4. jak tworzysz requirements;
+5. jak oceniasz MISSING/PARTIAL/CONFIRMED;
+6. jak wybierasz kolejne search/fetch;
+7. limity;
+8. anti-loop;
+9. stagnation;
+10. realną sekwencję testu;
+11. liczbę web.search;
+12. liczbę web.fetch;
+13. ile slotów było MISSING/PARTIAL/CONFIRMED po każdej iteracji;
+14. dlaczego test zakończył się COMPLETE albo PARTIAL_RESULT;
+15. czy możemy ponowić dokładnie ten sam test Samsunga w przeglądarce.
+
+Nie wykonuj kolejnego audytu.
+
+Priorytet:
+
+agent ma DOPROWADZAĆ CEL DO KOŃCA, a nie tylko wykonywać narzędzia.
