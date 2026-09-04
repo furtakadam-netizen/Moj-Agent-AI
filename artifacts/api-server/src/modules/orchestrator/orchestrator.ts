@@ -56,8 +56,10 @@ import {
   applyResearchCompletionGuard,
   evaluateResearchState,
   getOpenAIProviderErrorMetadata,
+  nextAutonomousResearchQuery,
   PARTIAL_RESEARCH_RESPONSE_PREFIX,
 } from "../ai/provider";
+import { WebAccessError } from "../web/provider";
 
 const OWNER_SCOPE = "anonymous";
 
@@ -286,7 +288,13 @@ function completedResults(
   steps: StoredStep[],
 ): ModelDecisionContext["stepResults"] {
   return steps
-    .filter((step) => step.status === PLAN_STEP_STATUS.COMPLETED)
+    .filter(
+      (step) =>
+        step.status === PLAN_STEP_STATUS.COMPLETED ||
+        (step.status === PLAN_STEP_STATUS.SKIPPED &&
+          (step.toolName === "web.search" || step.toolName === "web.fetch") &&
+          step.result !== null),
+    )
     .map((step) => ({
       sequence: step.sequence,
       toolName: step.toolName,
@@ -312,7 +320,8 @@ function buildPartialResearchResult(
 ): AgentMessageResponse | null {
   const researchSteps = steps.filter(
     (step) =>
-      step.status === PLAN_STEP_STATUS.COMPLETED &&
+      (step.status === PLAN_STEP_STATUS.COMPLETED ||
+        (step.status === PLAN_STEP_STATUS.SKIPPED && step.result !== null)) &&
       (step.toolName === "web.search" || step.toolName === "web.fetch"),
   );
   if (researchSteps.length === 0) return null;
@@ -537,6 +546,9 @@ async function persistStepFailure(
     toolName: step.toolName,
     message,
     correction: error instanceof CorrectionRequiredError ? error.strategy : null,
+    ...(error instanceof WebAccessError
+      ? { barrierClass: error.barrierClass, barrierCode: error.code }
+      : {}),
     ...(partialResult
       ? { kind: "PARTIAL_RESULT", partialResult: true }
       : {}),
@@ -547,6 +559,26 @@ async function persistStepFailure(
     failureInfo,
     ...(partialResult ? { finalResult: partialResult } : {}),
   });
+}
+
+function failedWebFetchResult(
+  step: StoredStep,
+  error: WebAccessError,
+): Record<string, unknown> {
+  const expression = asObject(stepInput(step));
+  const input = expression?.kind === "literal" ? asObject(expression.value) : null;
+  const url = typeof input?.url === "string" ? input.url : "";
+  return {
+    url,
+    title: "Źródło niedostępne",
+    text: "",
+    source: "DIRECT_HTTP",
+    barrier: {
+      class: error.barrierClass,
+      code: error.code,
+      message: error.message,
+    },
+  };
 }
 
 export async function runTaskPlan(
@@ -1100,6 +1132,134 @@ export async function runTaskPlan(
         continue;
       }
     } catch (error) {
+      if (
+        error instanceof WebAccessError &&
+        error.barrierClass === "ALTERNATIVE_SOURCE" &&
+        next.toolName === "web.fetch"
+      ) {
+        const failedStep = next;
+        const barrierResult = failedWebFetchResult(failedStep, error);
+        const recoveryStep = {
+          ...failedStep,
+          status: PLAN_STEP_STATUS.SKIPPED,
+          result: barrierResult,
+          error: error.message,
+        } as StoredStep;
+        const recoverySteps = [
+          ...steps.filter((step) => step.id !== failedStep.id),
+          recoveryStep,
+        ];
+        const query = nextAutonomousResearchQuery(
+          decisionContext(plan, recoverySteps, reviewDecision),
+        );
+        await updateStep(failedStep.id, {
+          status: PLAN_STEP_STATUS.SKIPPED,
+          result: barrierResult,
+          error: error.message,
+          completedAt: new Date(),
+        });
+        if (query) {
+          await appendToolStep(
+            plan.id,
+            Math.max(0, ...steps.map((step) => step.sequence), failedStep.sequence) + 1,
+            "web.search",
+            { query, maxResults: 8 },
+            [...completedSequences],
+          );
+          await updatePlan(plan.id, {
+            status: PLAN_STATUS.READY,
+            failureInfo: {
+              kind: "AUTONOMOUS_SOURCE_FAILOVER",
+              stepId: failedStep.id,
+              barrierClass: error.barrierClass,
+              barrierCode: error.code,
+              message: error.message,
+              nextAction: "web.search",
+            },
+          });
+          continue;
+        }
+        const recoveryState = evaluateResearchState(
+          decisionContext(plan, recoverySteps, reviewDecision),
+        );
+        const partialResult = buildPartialResearchResult(
+          recoverySteps,
+          recoveryState,
+          recoveryState.stopReason ?? "no_new_sources",
+        );
+        await updatePlan(plan.id, {
+          status: PLAN_STATUS.FAILED,
+          failureInfo: {
+            kind: "PARTIAL_RESULT",
+            stepId: failedStep.id,
+            barrierClass: error.barrierClass,
+            barrierCode: error.code,
+            message: error.message,
+            partialResult: Boolean(partialResult),
+          },
+          ...(partialResult ? { finalResult: partialResult } : {}),
+        });
+        return getTaskSnapshot(plan.id);
+      }
+      if (error instanceof CorrectionRequiredError && error.humanAction) {
+        const humanActionKey = `plan:${plan.id}:human:${next.id}:${decisionSequence}`;
+        const humanPolicy = evaluateActionPolicy("plan.human.action");
+        if (humanPolicy.decision !== "allow") {
+          throw new PolicyBypassError();
+        }
+        try {
+          await executeHumanAction({
+            policyGrant: humanPolicy.grant,
+            idempotencyKey: humanActionKey,
+            instruction: error.humanAction.instruction,
+            reason: error.humanAction.reason,
+            expectedResult: error.humanAction.expectedResult,
+          });
+        } catch (humanError) {
+          if (!(humanError instanceof CorrectionRequiredError)) throw humanError;
+          const humanActionId = await currentActionId(humanActionKey);
+          if (!humanActionId) {
+            throw new TaskStateConflictError("Web Human Action was not persisted");
+          }
+          const { request } = await createHumanActionRequest({
+            policyGrant: humanPolicy.grant,
+            planId: plan.id,
+            stepId: next.id,
+            actionId: humanActionId,
+            instruction: error.humanAction.instruction,
+            reason: error.humanAction.reason,
+            expectedResult: error.humanAction.expectedResult,
+          });
+          await updateStep(next.id, {
+            stepType: PLAN_STEP_TYPE.HUMAN_ACTION,
+            toolName: "human.action",
+            input: {
+              kind: "literal",
+              value: {
+                requestId: request.requestId,
+                instruction: error.humanAction.instruction,
+                reason: error.humanAction.reason,
+                expectedResult: error.humanAction.expectedResult,
+              },
+            },
+            status: PLAN_STEP_STATUS.WAITING_HUMAN,
+            error: error.message,
+            actionId: humanActionId,
+          });
+          await updatePlan(plan.id, {
+            status: PLAN_STATUS.WAITING_HUMAN,
+            failureInfo: {
+              kind: "HUMAN_ACTION",
+              requestId: request.requestId,
+              stepId: next.id,
+              instruction: error.humanAction.instruction,
+              reason: error.humanAction.reason,
+              expectedResult: error.humanAction.expectedResult,
+            },
+          });
+          return getTaskSnapshot(plan.id);
+        }
+      }
       if (error instanceof CorrectionRequiredError) {
         await persistStepFailure(
           planId,

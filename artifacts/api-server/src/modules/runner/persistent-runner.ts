@@ -252,10 +252,17 @@ export interface CorrectionPolicy<I, E> {
   }): CorrectionDecision<I> | Promise<CorrectionDecision<I>>;
 }
 
+export type HumanActionCorrection = {
+  instruction: string;
+  reason: string;
+  expectedResult: string;
+};
+
 export class CorrectionRequiredError extends VerificationFailedError {
   constructor(
     readonly strategy: Extract<CorrectionStrategy, "REQUEST_HUMAN" | "ABORT">,
     message: string,
+    readonly humanAction?: HumanActionCorrection,
   ) {
     super(message);
     this.name = "CorrectionRequiredError";

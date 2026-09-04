@@ -699,8 +699,20 @@ const requestedResearchSlots = (
   return deduped;
 };
 
+const isBarrierResult = (value: unknown): boolean => {
+  const record = asResultRecord(value);
+  const barrier = record?.barrier;
+  return (
+    Boolean(barrier) &&
+    typeof barrier === "object" &&
+    barrier !== null
+  );
+};
+
 const usefulFetchedResult = (step: ModelDecisionContext["stepResults"][number]) =>
-  step.toolName === "web.fetch" && fetchedText(step.result).trim().length >= 40;
+  step.toolName === "web.fetch" &&
+  !isBarrierResult(step.result) &&
+  fetchedText(step.result).trim().length >= 40;
 
 const isConcreteProductPage = (
   step: ModelDecisionContext["stepResults"][number],
@@ -898,6 +910,15 @@ const followUpResearchQuery = (
     if (query && !used.has(queryHash(query))) return query;
   }
   return undefined;
+};
+
+export const nextAutonomousResearchQuery = (
+  context: ModelDecisionContext,
+): string | undefined => {
+  const state = evaluateResearchState(context);
+  if (state.stopReason) return undefined;
+  const slot = selectResearchSlot(state);
+  return slot ? followUpResearchQuery(context, slot) : undefined;
 };
 
 const urlDomain = (url: string): string => {

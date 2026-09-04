@@ -208,9 +208,22 @@ export async function executeRegisteredToolAction(
     );
   } catch (error) {
     if (error instanceof WebAccessError && error.code === "HUMAN_BARRIER") {
+      const toolInput =
+        input.toolInput && typeof input.toolInput === "object" && !Array.isArray(input.toolInput)
+          ? (input.toolInput as Record<string, unknown>)
+          : {};
+      const url = typeof toolInput.url === "string" ? toolInput.url : "zablokowane źródło";
       throw new CorrectionRequiredError(
         "REQUEST_HUMAN",
         `Web access needs a human action: ${error.message}`,
+        {
+          instruction:
+            `Otwórz ${url} w zwykłej przeglądarce i wykonaj wymaganą czynność ` +
+            `(np. CAPTCHA, logowanie lub MFA). Nie zmieniaj celu researchu.`,
+          reason: error.message,
+          expectedResult:
+            "Potwierdź, że strona jest odblokowana i można ją ponownie pobrać bez tej bariery.",
+        },
       );
     }
     throw error;

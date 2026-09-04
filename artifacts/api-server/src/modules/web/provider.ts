@@ -141,6 +141,10 @@ export type WebFetchInputType = z.infer<typeof WebFetchInput>;
 export type WebFetchResponseType = z.infer<typeof WebFetchResponse>;
 
 export class WebAccessError extends Error {
+  readonly barrierClass:
+    | "ALTERNATIVE_SOURCE"
+    | "HUMAN_REQUIRED"
+    | "TERMINAL";
   readonly code:
     | "SEARCH_PROVIDER"
     | "FETCH_FAILED"
@@ -151,10 +155,18 @@ export class WebAccessError extends Error {
   constructor(
     code: WebAccessError["code"],
     message: string,
+    barrierClass?: WebAccessError["barrierClass"],
   ) {
     super(message);
     this.name = "WebAccessError";
     this.code = code;
+    this.barrierClass =
+      barrierClass ??
+      (code === "HUMAN_BARRIER"
+        ? "HUMAN_REQUIRED"
+        : code === "SEARCH_PROVIDER"
+          ? "TERMINAL"
+          : "ALTERNATIVE_SOURCE");
   }
 }
 
@@ -197,8 +209,8 @@ const requestText = async (url: URL): Promise<string> => {
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) {
         throw new WebAccessError(
-          "HUMAN_BARRIER",
-          `The page requires human access or blocks automated requests (HTTP ${response.status})`,
+          "FETCH_FAILED",
+          `The source rejected automated access (HTTP ${response.status}); try an alternative source`,
         );
       }
       throw new WebAccessError(

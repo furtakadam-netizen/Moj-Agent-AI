@@ -38,3 +38,15 @@ Ogólne strony katalogowe nie są kandydatem do deterministycznego wyboru; wybó
 **Why:** Strona typu „all smartphones” może zawierać cenę, RAM lub warianty wielu urządzeń, ale nie wiąże tych faktów z jednym wybranym modelem.
 
 **How to apply:** Traktuj `candidate_evidence` jako wejściowe evidence dla derived choice, nie jako samą rekomendację. Jeśli brak konkretnej karty produktu, kontynuuj research albo zwróć `PARTIAL_RESULT`, nigdy nie nazywaj strony katalogowej wybraną opcją.
+
+HTTP 401/403, 404/5xx, timeout i pusty wynik publicznego fetchu są barierami alternatywnego źródła, nie automatycznym HUMAN_ACTION; Human Gateway wymaga dowodu interaktywnej CAPTCHA, logowania lub MFA.
+
+**Why:** Sam status HTTP oznacza, że dane źródło odrzuciło klienta, ale zwykle istnieje autonomiczna droga przez inne źródło. Awans do człowieka zatrzymywał zwykły research.
+
+**How to apply:** Zachowaj nieudany URL jako barrier observation, wyklucz go z kolejnych wyborów i uruchom nowe query dla brakującego slotu w tym samym budżecie. Przy braku alternatywy zwróć `PARTIAL_RESULT`; prawdziwą blokadę interaktywną kieruj do Human Gateway.
+
+Prawdziwa interaktywna bariera webowa musi utworzyć trwały `HUMAN_ACTION` z konkretnym URL-em, instrukcją wykonania CAPTCHA/logowania/MFA i oczekiwanym potwierdzeniem odblokowania.
+
+**Why:** Sam status `WAITING_HUMAN` bez requestu i expected result nie daje człowiekowi wykonalnej czynności ani agentowi stabilnego punktu wznowienia.
+
+**How to apply:** Przekazuj metadane Human Action przez `CorrectionRequiredError`, zapisuj request w Human Gateway i wznawiaj ten sam plan po potwierdzeniu; nie używaj tej ścieżki dla alternatywnych źródeł.
