@@ -1,0 +1,107 @@
+Quota OpenAI została naprawiona. Ponów teraz test.
+
+Nie wykonuj ponownego audytu projektu i nie zmieniaj kodu przed testem, chyba że rzeczywisty test ujawni konkretny błąd wymagający minimalnej poprawki.
+
+Wykonaj dokładnie JEDEN rzeczywisty task przez:
+
+POST /api/agent/tasks
+
+Celem jest ostateczne potwierdzenie prawdziwego przepływu:
+
+cel użytkownika
+→ plan
+→ decyzja modelu
+→ narzędzie
+→ wynik narzędzia
+→ kolejna decyzja modelu
+→ synteza
+
+czyli:
+
+MODEL → TOOL → RESULT → MODEL
+
+Za sukces uznaj test WYŁĄCZNIE wtedy, gdy jednocześnie:
+
+1. Pierwsza decyzja ma:
+
+source: "model"
+
+2. To model rzeczywiście wybiera narzędzie, a nie fallback ani deterministyczna reguła Orchestratora.
+3. Narzędzie przechodzi przez istniejący przepływ:
+
+Policy Engine
+→ Action Gateway
+→ Persistent Runner
+
+4. Wynik narzędzia zostaje zapisany i przekazany do kontekstu następnej decyzji modelu.
+5. Następna decyzja również ma:
+
+source: "model"
+
+6. W ścieżce przedstawianej jako dowód działania model-driven loop nie występuje:
+
+source: "fallback"
+
+7. Synteza pochodzi z działającego modelu i kończy się sukcesem.
+8. Plan kończy się statusem:
+
+COMPLETED
+
+9. Evidence dla wykonanej akcji zostaje poprawnie zapisane i zweryfikowane.
+10. Bezpieczne provider request IDs są dostępne dla wywołań modelu i można je powiązać z odpowiednim planem oraz decyzją.
+
+BARDZO WAŻNE:
+
+Nie próbuj wymusić sukcesu.
+
+Jeżeli model sam zdecyduje o innej kolejności działań niż oczekiwana, zaakceptuj to, o ile decyzja jest zgodna z celem użytkownika i polityką.
+
+Nie dodawaj reguły wymuszającej:
+
+flights → hotels → transport
+
+Nie używaj /api/agent/message jako dowodu. Testuj właściwy Decision Loop przez:
+
+/api/agent/tasks
+
+Jeżeli flights.search nadal korzysta z jawnie oznaczonego providera demo z powodu braku danych live, nie ukrywaj tego. Rozróżnij w raporcie:
+
+* czy decyzję o użyciu narzędzia podjął prawdziwy model;
+* czy samo narzędzie korzystało z danych live czy demo.
+
+Do potwierdzenia architektury:
+
+MODEL → TOOL → RESULT → MODEL
+
+kluczowe jest, aby decyzje przed i po narzędziu rzeczywiście pochodziły z modelu. Nie przedstawiaj jednak danych demo jako danych live.
+
+Nie wykonuj wielu kolejnych płatnych testów.
+
+Jeżeli pierwszy test nie przejdzie, zatrzymaj się, zdiagnozuj konkretną przyczynę na podstawie istniejącej obserwowalności i napraw wyłącznie błąd kodu, jeśli jest oczywisty i lokalny.
+
+Nie wykonuj automatycznie kolejnych płatnych prób po niepowodzeniu. Najpierw przedstaw raport.
+
+Po teście odpowiedz mi krótko:
+
+1. ID planu.
+2. Status planu.
+3. Pierwsza decyzja: model czy fallback.
+4. Jakie narzędzie wybrał model.
+5. Czy narzędzie przeszło przez Policy → Gateway → Runner.
+6. Czy wynik narzędzia został przekazany do następnej decyzji.
+7. Druga decyzja: model czy fallback.
+8. Czy synteza modelu zakończyła się sukcesem.
+9. Czy Evidence zostało zweryfikowane.
+10. Czy provider request IDs zostały zapisane.
+11. Czy wykorzystane dane narzędzia były LIVE czy DEMO.
+12. Ostatecznie odpowiedz dokładnie:
+
+MODEL → TOOL → RESULT → MODEL: POTWIERDZONE
+
+albo:
+
+MODEL → TOOL → RESULT → MODEL: NIEPOTWIERDZONE
+
+Jeżeli przepływ zostanie potwierdzony, NIE rozpoczynaj kolejnych audytów ani testów.
+
+Zatrzymaj się i przedstaw raport. Następny etap ma już zwiększać realne możliwości i autonomię agenta, a nie dalej testować fundament.
