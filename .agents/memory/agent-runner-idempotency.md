@@ -9,6 +9,12 @@ Każde wykonanie agenta musi przechodzić przez trwały Task i Action w PostgreS
 
 **How to apply:** Klient zachowuje klucz wyłącznie przy ponowieniu tego samego żądania. Runner zapisuje input hash przed claimem i odrzuca zmianę payloadu także przy wyścigu; worker używa tokenu własności, odnawia dzierżawę i finalizuje rekord tylko z aktualnym tokenem.
 
+Wygasły lease nie może automatycznie uruchomić ponownie efektu o nieznanej idempotencji. Domyślnie takie wykonanie kończy się fail-closed; takeover jest dozwolony tylko po jawnej deklaracji idempotentnego wykonawcy i z przekazaniem stabilnego klucza do systemu zewnętrznego.
+
+**Why:** Fencing chroni zapis wyniku, ale nie cofa efektu wykonanego przed utratą lease. Exactly-once wymaga deduplikacji po stronie granicy zewnętrznej.
+
+**How to apply:** Efekty bez downstream idempotency używają domyślnego `abort`. Tryb idempotentnego takeover wolno włączyć tylko wtedy, gdy executor przekazuje stabilny klucz do systemu, który atomowo deduplikuje operację. Ostatnia próba zawsze kończy się bez przekroczenia limitu.
+
 Wszystkie produkcyjne akcje agenta muszą wejść przez Action Gateway; route nie może bezpośrednio składać runnera i wykonawcy.
 
 **Why:** Jedna bramka uniemożliwia przypadkowe pominięcie trwałości i idempotencji przez nowy endpoint.

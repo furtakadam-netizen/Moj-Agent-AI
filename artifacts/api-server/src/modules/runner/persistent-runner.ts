@@ -16,6 +16,12 @@ export interface PersistentRunResult<T> {
   replayed: boolean;
 }
 
+export interface ExecutionContext {
+  idempotencyKey: string;
+  attempt: number;
+  executionToken: string;
+}
+
 export interface VerificationResult {
   valid: boolean;
   reason?: string;
@@ -32,6 +38,7 @@ export interface ActionEvidence<E> {
   timestamp: string;
   status: "completed" | "failed";
   inputHash: string;
+  expiredLeasePolicy: "abort" | "idempotent-takeover";
   outputHash: string;
   verificationStatus: "verified" | "failed";
   proof: E;
@@ -40,6 +47,7 @@ export interface ActionEvidence<E> {
 interface InputBindingEvidence {
   action: string;
   inputHash: string;
+  expiredLeasePolicy: "abort" | "idempotent-takeover";
   status: "pending";
   verificationStatus: "not_run";
 }
@@ -53,11 +61,20 @@ const boundInputHash = (value: unknown) => {
   return typeof inputHash === "string" ? inputHash : undefined;
 };
 
+const boundExpiredLeasePolicy = (value: unknown) => {
+  if (value === null || typeof value !== "object") return undefined;
+  const policy = (value as Partial<InputBindingEvidence>).expiredLeasePolicy;
+  return policy === "abort" || policy === "idempotent-takeover"
+    ? policy
+    : undefined;
+};
+
 const isVerifiedEvidence = (
   value: unknown,
   actionName: string,
   result: unknown,
   inputHash: string,
+  expiredLeasePolicy: "abort" | "idempotent-takeover",
 ): value is ActionEvidence<unknown> => {
   if (value === null || typeof value !== "object") return false;
   const evidence = value as Partial<ActionEvidence<unknown>>;
@@ -67,6 +84,7 @@ const isVerifiedEvidence = (
     !Number.isNaN(Date.parse(evidence.timestamp)) &&
     evidence.status === "completed" &&
     evidence.inputHash === inputHash &&
+    evidence.expiredLeasePolicy === expiredLeasePolicy &&
     evidence.outputHash === digest(result) &&
     evidence.verificationStatus === "verified" &&
     evidence.proof !== undefined
@@ -135,12 +153,13 @@ interface RunnerOptions<I, E> {
   maxAttempts?: number;
   initialInput?: I;
   correctionPolicy?: CorrectionPolicy<I, E>;
+  expiredLeasePolicy?: "abort" | "idempotent-takeover";
 }
 
 export async function runPersistentAction<T, E, I = undefined>(
   idempotencyKey: string,
   actionName: string,
-  execute: (input: I) => Promise<T>,
+  execute: (input: I, context: ExecutionContext) => Promise<T>,
   verifier: EvidenceVerifier<T, E>,
   options: RunnerOptions<I, E> = {},
 ): Promise<PersistentRunResult<T>> {
@@ -148,6 +167,7 @@ export async function runPersistentAction<T, E, I = undefined>(
   const waitMs = options.waitMs ?? WAIT_MS;
   const maxWaitMs = options.maxWaitMs ?? MAX_WAIT_MS;
   const maxAttempts = options.maxAttempts ?? 3;
+  const expiredLeasePolicy = options.expiredLeasePolicy ?? "abort";
   if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
     throw new Error("maxAttempts must be a positive integer");
   }
@@ -181,6 +201,7 @@ export async function runPersistentAction<T, E, I = undefined>(
       evidence: {
         action: actionName,
         inputHash,
+        expiredLeasePolicy,
         status: "pending",
         verificationStatus: "not_run",
       } satisfies InputBindingEvidence,
@@ -198,7 +219,8 @@ export async function runPersistentAction<T, E, I = undefined>(
   if (
     !boundAction ||
     boundAction.name !== actionName ||
-    boundInputHash(boundAction.evidence) !== inputHash
+    boundInputHash(boundAction.evidence) !== inputHash ||
+    boundExpiredLeasePolicy(boundAction.evidence) !== expiredLeasePolicy
   ) {
     throw new IdempotencyConflictError();
   }
@@ -209,6 +231,56 @@ export async function runPersistentAction<T, E, I = undefined>(
     const now = new Date();
     const leaseExpiresAt = new Date(now.getTime() + leaseMs);
     const executionToken = randomUUID();
+    await db
+      .update(agentActions)
+      .set({
+        status: "failed",
+        correctionStrategy: "ABORT",
+        error:
+          expiredLeasePolicy === "idempotent-takeover"
+            ? `Maximum attempt limit (${maxAttempts}) reached after lease expiry`
+            : "Lease expired; automatic takeover requires an idempotent executor",
+        executionToken: null,
+        leaseExpiresAt: null,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(agentActions.idempotencyKey, idempotencyKey),
+          eq(agentActions.status, "executing"),
+          lt(agentActions.leaseExpiresAt, now),
+          expiredLeasePolicy === "idempotent-takeover"
+            ? sql`${agentActions.attempts} >= ${agentActions.maxAttempts}`
+            : undefined,
+        ),
+      );
+
+    const pendingOrFailed = and(
+      inArray(agentActions.status, ["pending", "failed"]),
+      sql`${agentActions.attempts} < ${agentActions.maxAttempts}`,
+      sql`(${agentActions.correctionStrategy} IS NULL OR ${agentActions.correctionStrategy} NOT IN ('REQUEST_HUMAN', 'ABORT'))`,
+      sql`(
+        ${agentActions.humanDecision} IS NULL OR (
+          ${agentActions.humanDecision} IN ('APPROVE', 'APPROVE_ONCE', 'APPROVE_FOR_TASK')
+          AND ${agentActions.humanDecisionExpiresAt} > ${now}
+          AND (
+            ${agentActions.humanDecision} <> 'APPROVE_ONCE'
+            OR ${agentActions.humanDecisionConsumedAt} IS NULL
+          )
+        )
+      )`,
+    );
+    const claimable =
+      expiredLeasePolicy === "idempotent-takeover"
+        ? or(
+            pendingOrFailed,
+            and(
+              eq(agentActions.status, "executing"),
+              lt(agentActions.leaseExpiresAt, now),
+              sql`${agentActions.attempts} < ${agentActions.maxAttempts}`,
+            ),
+          )
+        : pendingOrFailed;
     const [claimed] = await db
       .update(agentActions)
       .set({
@@ -230,27 +302,7 @@ export async function runPersistentAction<T, E, I = undefined>(
       .where(
         and(
           eq(agentActions.idempotencyKey, idempotencyKey),
-          or(
-            and(
-              inArray(agentActions.status, ["pending", "failed"]),
-              sql`${agentActions.attempts} < ${agentActions.maxAttempts}`,
-              sql`(${agentActions.correctionStrategy} IS NULL OR ${agentActions.correctionStrategy} NOT IN ('REQUEST_HUMAN', 'ABORT'))`,
-              sql`(
-                ${agentActions.humanDecision} IS NULL OR (
-                  ${agentActions.humanDecision} IN ('APPROVE', 'APPROVE_ONCE', 'APPROVE_FOR_TASK')
-                  AND ${agentActions.humanDecisionExpiresAt} > ${now}
-                  AND (
-                    ${agentActions.humanDecision} <> 'APPROVE_ONCE'
-                    OR ${agentActions.humanDecisionConsumedAt} IS NULL
-                  )
-                )
-              )`,
-            ),
-            and(
-              eq(agentActions.status, "executing"),
-              lt(agentActions.leaseExpiresAt, now),
-            ),
-          ),
+          claimable,
         ),
       )
       .returning();
@@ -273,6 +325,7 @@ export async function runPersistentAction<T, E, I = undefined>(
                     eq(agentActions.id, claimed.id),
                     eq(agentActions.executionToken, executionToken),
                     eq(agentActions.status, "executing"),
+                    sql`${agentActions.leaseExpiresAt} > now()`,
                   ),
                 );
             }, Math.max(10, Math.floor(leaseMs / 3)));
@@ -280,7 +333,11 @@ export async function runPersistentAction<T, E, I = undefined>(
 
       try {
         const input = (claimed.correctionInput ?? options.initialInput) as I;
-        const result = await execute(input);
+        const result = await execute(input, {
+          idempotencyKey,
+          attempt: claimed.attempts,
+          executionToken,
+        });
         executionFinished = true;
         const proof = await verifier.capture(result);
         const verification = await verifier.verify(result, proof);
@@ -289,6 +346,7 @@ export async function runPersistentAction<T, E, I = undefined>(
           timestamp: new Date().toISOString(),
           status: verification.valid ? "completed" : "failed",
           inputHash,
+          expiredLeasePolicy,
           outputHash: digest(result),
           verificationStatus: verification.valid ? "verified" : "failed",
           proof,
@@ -380,6 +438,7 @@ export async function runPersistentAction<T, E, I = undefined>(
                 eq(agentActions.id, claimed.id),
                 eq(agentActions.executionToken, executionToken),
                 eq(agentActions.status, "executing"),
+                sql`${agentActions.leaseExpiresAt} > now()`,
               ),
             )
             .returning();
@@ -407,6 +466,7 @@ export async function runPersistentAction<T, E, I = undefined>(
               eq(agentActions.id, claimed.id),
               eq(agentActions.executionToken, executionToken),
               eq(agentActions.status, "executing"),
+              sql`${agentActions.leaseExpiresAt} > now()`,
             ),
           )
           .returning();
@@ -433,6 +493,7 @@ export async function runPersistentAction<T, E, I = undefined>(
               eq(agentActions.id, claimed.id),
               eq(agentActions.executionToken, executionToken),
               eq(agentActions.status, "executing"),
+              sql`${agentActions.leaseExpiresAt} > now()`,
             ),
           )
           .returning();
@@ -452,7 +513,13 @@ export async function runPersistentAction<T, E, I = undefined>(
       existing?.status === "completed" &&
       existing.verificationStatus === "verified" &&
       existing.result !== null &&
-      isVerifiedEvidence(existing.evidence, actionName, existing.result, inputHash)
+      isVerifiedEvidence(
+        existing.evidence,
+        actionName,
+        existing.result,
+        inputHash,
+        expiredLeasePolicy,
+      )
     ) {
       return {
         taskId: task.id,

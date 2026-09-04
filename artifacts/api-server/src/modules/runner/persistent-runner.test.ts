@@ -144,6 +144,7 @@ test("executes once and replays the persisted result", async () => {
     timestamp: (action?.evidence as { timestamp: string }).timestamp,
     status: "completed",
     inputHash: hash(undefined),
+    expiredLeasePolicy: "abort",
     outputHash: hash({ value: "stored" }),
     verificationStatus: "verified",
     proof: { digest: "stored" },
@@ -286,7 +287,169 @@ test("concurrent callers share one execution", async () => {
   assert.equal([first.replayed, second.replayed].filter(Boolean).length, 1);
 });
 
-test("an expired worker cannot overwrite the takeover result", async () => {
+test("an expired non-idempotent execution aborts without repeating its effect", async () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+  let releaseFirst!: () => void;
+  const firstBlocked = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  let effects = 0;
+
+  const first = runPersistentAction(
+    key,
+    "test.action",
+    async () => {
+      effects += 1;
+      await firstBlocked;
+      return { value: "stale" };
+    },
+    verifier,
+    {
+      leaseMs: 40,
+      waitMs: 10,
+      maxWaitMs: 1_000,
+      maxAttempts: 1,
+      renewLease: false,
+    },
+  );
+
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  await assert.rejects(
+    runPersistentAction(
+      key,
+      "test.action",
+      async () => {
+        effects += 1;
+        return { value: "duplicate" };
+      },
+      verifier,
+      { leaseMs: 40, waitMs: 10, maxWaitMs: 1_000, maxAttempts: 1 },
+    ),
+    (error: unknown) =>
+      error instanceof CorrectionRequiredError && error.strategy === "ABORT",
+  );
+  releaseFirst();
+  await assert.rejects(
+    first,
+    (error: unknown) =>
+      error instanceof CorrectionRequiredError && error.strategy === "ABORT",
+  );
+
+  assert.equal(effects, 1);
+  const [action] = await db
+    .select()
+    .from(agentActions)
+    .where(eq(agentActions.idempotencyKey, key));
+  assert.equal(action?.status, "failed");
+  assert.equal(action?.correctionStrategy, "ABORT");
+  assert.equal(action?.result, null);
+  assert.equal(action?.attempts, 1);
+});
+
+test("a worker cannot finalize after its lease expires without a takeover caller", async () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+  let release!: () => void;
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let effects = 0;
+
+  const run = runPersistentAction(
+    key,
+    "test.action",
+    async () => {
+      effects += 1;
+      await blocked;
+      return { value: "late" };
+    },
+    verifier,
+    {
+      leaseMs: 40,
+      waitMs: 10,
+      maxWaitMs: 1_000,
+      renewLease: false,
+    },
+  );
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  release();
+  await assert.rejects(
+    run,
+    (error: unknown) =>
+      error instanceof CorrectionRequiredError && error.strategy === "ABORT",
+  );
+
+  assert.equal(effects, 1);
+  const [action] = await db
+    .select()
+    .from(agentActions)
+    .where(eq(agentActions.idempotencyKey, key));
+  assert.equal(action?.status, "failed");
+  assert.equal(action?.result, null);
+  assert.equal(action?.correctionStrategy, "ABORT");
+});
+
+test("idempotent takeover reuses one stable downstream effect", async () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+  let releaseFirst!: () => void;
+  const firstBlocked = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  const downstream = new Map<string, { value: string }>();
+  let effects = 0;
+  const execute = async (
+    _input: undefined,
+    context: { idempotencyKey: string; attempt: number },
+  ) => {
+    let result = downstream.get(context.idempotencyKey);
+    if (!result) {
+      effects += 1;
+      result = { value: "canonical" };
+      downstream.set(context.idempotencyKey, result);
+    }
+    if (context.attempt === 1) await firstBlocked;
+    return result;
+  };
+  const options = {
+    leaseMs: 40,
+    waitMs: 10,
+    maxWaitMs: 1_000,
+    renewLease: false,
+    expiredLeasePolicy: "idempotent-takeover" as const,
+  };
+
+  const first = runPersistentAction(
+    key,
+    "test.action",
+    execute,
+    verifier,
+    options,
+  );
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  const takeover = await runPersistentAction(
+    key,
+    "test.action",
+    execute,
+    verifier,
+    options,
+  );
+  releaseFirst();
+  const staleWorker = await first;
+
+  assert.equal(effects, 1);
+  assert.deepEqual(takeover.result, { value: "canonical" });
+  assert.deepEqual(staleWorker.result, { value: "canonical" });
+  const [action] = await db
+    .select()
+    .from(agentActions)
+    .where(eq(agentActions.idempotencyKey, key));
+  assert.deepEqual(action?.result, { value: "canonical" });
+  assert.equal(action?.attempts, 2);
+});
+
+test("an expired final attempt terminates without exceeding maxAttempts", async () => {
   const key = `test-${randomUUID()}`;
   keys.push(key);
   let releaseFirst!: () => void;
@@ -299,31 +462,103 @@ test("an expired worker cannot overwrite the takeover result", async () => {
     "test.action",
     async () => {
       await firstBlocked;
-      return { value: "stale" };
+      return { value: "late" };
     },
     verifier,
-    { leaseMs: 40, waitMs: 10, maxWaitMs: 1_000, renewLease: false },
+    {
+      leaseMs: 40,
+      waitMs: 10,
+      maxWaitMs: 1_000,
+      maxAttempts: 1,
+      renewLease: false,
+      expiredLeasePolicy: "idempotent-takeover",
+    },
   );
-
   await new Promise((resolve) => setTimeout(resolve, 80));
-  const takeover = await runPersistentAction(
-    key,
-    "test.action",
-    async () => ({ value: "canonical" }),
-    verifier,
-    { leaseMs: 40, waitMs: 10, maxWaitMs: 1_000 },
+  await assert.rejects(
+    runPersistentAction(
+      key,
+      "test.action",
+      async () => ({ value: "must-not-run" }),
+      verifier,
+      {
+        leaseMs: 40,
+        waitMs: 10,
+        maxWaitMs: 1_000,
+        maxAttempts: 1,
+        expiredLeasePolicy: "idempotent-takeover",
+      },
+    ),
+    (error: unknown) =>
+      error instanceof CorrectionRequiredError && error.strategy === "ABORT",
   );
   releaseFirst();
-  const staleWorker = await first;
+  await assert.rejects(
+    first,
+    (error: unknown) =>
+      error instanceof CorrectionRequiredError && error.strategy === "ABORT",
+  );
 
-  assert.deepEqual(takeover.result, { value: "canonical" });
-  assert.deepEqual(staleWorker.result, { value: "canonical" });
   const [action] = await db
     .select()
     .from(agentActions)
     .where(eq(agentActions.idempotencyKey, key));
-  assert.deepEqual(action?.result, { value: "canonical" });
-  assert.equal(action?.attempts, 2);
+  assert.equal(action?.status, "failed");
+  assert.equal(action?.correctionStrategy, "ABORT");
+  assert.equal(action?.attempts, 1);
+  assert.equal(action?.maxAttempts, 1);
+});
+
+test("a later caller cannot upgrade an action to idempotent takeover", async () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+  let release!: () => void;
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let effects = 0;
+  const first = runPersistentAction(
+    key,
+    "test.action",
+    async () => {
+      effects += 1;
+      await blocked;
+      return { value: "original" };
+    },
+    verifier,
+    {
+      leaseMs: 40,
+      waitMs: 10,
+      maxWaitMs: 1_000,
+      renewLease: false,
+    },
+  );
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  await assert.rejects(
+    runPersistentAction(
+      key,
+      "test.action",
+      async () => {
+        effects += 1;
+        return { value: "duplicate" };
+      },
+      verifier,
+      {
+        leaseMs: 40,
+        waitMs: 10,
+        maxWaitMs: 1_000,
+        expiredLeasePolicy: "idempotent-takeover",
+      },
+    ),
+    IdempotencyConflictError,
+  );
+  release();
+  await assert.rejects(
+    first,
+    (error: unknown) =>
+      error instanceof CorrectionRequiredError && error.strategy === "ABORT",
+  );
+  assert.equal(effects, 1);
 });
 
 test("verification failure stores evidence and marks the action failed", async () => {
@@ -359,6 +594,7 @@ test("verification failure stores evidence and marks the action failed", async (
     timestamp: (action?.evidence as { timestamp: string }).timestamp,
     status: "failed",
     inputHash: hash(undefined),
+    expiredLeasePolicy: "abort",
     outputHash: hash({ value: "unverified" }),
     verificationStatus: "failed",
     proof: { observed: "unverified" },
@@ -933,6 +1169,7 @@ test("replay denies a completed action with unverifiable evidence", async () => 
     evidence: {
       action: "test.action",
       inputHash: hash(undefined),
+      expiredLeasePolicy: "abort",
       status: "completed",
       verificationStatus: "verified",
       outputHash: "not-the-result-hash",

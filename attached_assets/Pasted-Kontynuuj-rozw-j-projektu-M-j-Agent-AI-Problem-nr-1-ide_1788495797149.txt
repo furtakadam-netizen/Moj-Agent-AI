@@ -1,0 +1,60 @@
+Kontynuuj rozwój projektu „Mój Agent AI”.
+
+Problem nr 1 (idempotency key ↔ payload) został zakończony i zweryfikowany: 36/36 PASS, pełny typecheck PASS. Nie cofaj ani nie osłabiaj tych zabezpieczeń.
+
+Teraz zajmij się WYŁĄCZNIE problemem nr 2 z ostatniego audytu:
+
+„Lease/fencing nie zapobiega powtórzeniu efektu zewnętrznego po wygaśnięciu lease.”
+
+Scenariusz do zabezpieczenia:
+
+1. Worker A uzyskuje lease i wykonuje zewnętrzny efekt.
+2. Worker A zatrzymuje się przed zapisaniem wyniku.
+3. Lease wygasa.
+4. Worker B przejmuje Action.
+5. Worker B może ponownie wykonać ten sam zewnętrzny efekt.
+6. Fencing blokuje stary zapis workera A, ale efekt zewnętrzny został już wykonany dwukrotnie.
+
+Dodatkowo zbadaj zgłoszony problem:
+
+* takeover wygasłej ostatniej próby może próbować przekroczyć maxAttempts, pozostawiając Action w stanie executing.
+
+WYMAGANIA:
+
+* Najpierw przeanalizuj dokładnie aktualną implementację runnera, lease, fencing, Action Gateway i mechanizmu wykonywania efektów.
+* Nie zakładaj rozwiązania — ustal, gdzie dokładnie powstaje okno między wykonaniem efektu a trwałym zapisaniem jego wyniku.
+* Zaproponuj najmniejszą bezpieczną zmianę architektoniczną.
+* Zachowaj istniejące invariants dotyczące Policy, Action Gateway, Human Gateway, idempotencji, replay, Evidence i Verification.
+* Nie zmieniaj Policy Engine ani Human Gateway.
+* Nie dodawaj nowych tabel/migracji, chyba że analiza jednoznacznie wykaże, że bez nich nie da się zapewnić wymaganego invariantu.
+* Jeżeli pełna gwarancja exactly-once dla zewnętrznego systemu jest niemożliwa bez wsparcia tego systemu, nie udawaj, że została osiągnięta. Zastosuj właściwy wzorzec (np. idempotency/outbox/transactional handoff), jeśli jest możliwy w obecnej architekturze, i jasno opisz granicę gwarancji.
+
+TESTY MUSZĄ OBEJMOWAĆ:
+
+1. worker traci lease przed zapisem wyniku;
+2. drugi worker przejmuje Action;
+3. stary worker nie może nadpisać wyniku;
+4. zewnętrzny efekt nie może zostać wykonany ponownie, jeśli system może zapewnić idempotentne wykonanie;
+5. takeover ostatniej próby nie może pozostawić Action poza poprawnym stanem końcowym ani przekroczyć maxAttempts;
+6. normalny retry nadal działa;
+7. istniejące testy idempotency key ↔ payload nadal przechodzą;
+8. replay po restarcie nadal działa.
+
+Po implementacji uruchom:
+
+* pełny suite testów;
+* pełny typecheck workspace.
+
+Na końcu przedstaw:
+
+* dokładny scenariusz błędu przed poprawką;
+* zastosowane rozwiązanie;
+* zmienione pliki;
+* nowe testy;
+* wyniki testów;
+* wynik typecheck;
+* które gwarancje są teraz zapewnione;
+* czego nadal nie można zagwarantować z powodu granicy zewnętrznego systemu;
+* pozostałe ryzyka.
+
+Nie zajmuj się jeszcze problemem nr 3 ani nr 4.
