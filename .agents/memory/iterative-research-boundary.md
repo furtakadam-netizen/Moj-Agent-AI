@@ -26,3 +26,9 @@ Replay decyzji z Persistent Runnera musi przejść przez Research Completion Gua
 **Why:** W runtime replay może zwrócić decyzję wygenerowaną przed poprawką lub poza aktualną ścieżką providera; bez guardu w orchestratorze plan może przejść od niepełnego researchu do `COMPLETED`.
 
 **How to apply:** Waliduj replayowany wynik przed rozgałęzieniem na tool/final oraz ponownie przed trwałym ustawieniem statusu planu. Przy niepełnym coverage kontynuuj deterministycznie, a jeśli nie ma kroku — zapisz `PARTIAL_RESULT` z rzeczywistym powodem.
+
+Wymagania techniczne muszą być wykrywane z języka celu, nie tylko z literalnych słów „specyfikacja” lub „funkcje”; prośby o procesor, RAM, pamięć, warianty, Androida, działanie w tle, pliki, powiadomienia, bezpieczeństwo i wsparcie są evidence requirements.
+
+**Why:** Cel może wymagać szczegółowego porównania bez użycia słowa „specyfikacja”. Pominięcie tych wymagań pozwala uznać ogólny fetch cenowo-produktowy za pełne coverage i wygenerować fałszywy wybór.
+
+**How to apply:** Rozszerzaj ogólny specification extractor o techniczne i operacyjne terminy, zachowując recommendation/ranking/choice jako `DERIVED_OUTPUT`; research z samym źródłem bez substantive requirements traktuj jako `insufficient_evidence`.

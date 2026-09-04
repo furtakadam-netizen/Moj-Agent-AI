@@ -409,8 +409,10 @@ const RESEARCH_FOCUSES: ResearchSlotDefinition[] = [
     requirement: "specification",
     kind: "EVIDENCE_REQUIREMENT",
     queryTerms: ["specifications", "features"],
-    requestPattern: /\b(specyfik\w*|parametr\w*|funkcj\w*|cech\w*|specification\w*|feature\w*)\b/i,
-    evidencePattern: /\b(specyfik\w*|parametr\w*|funkcj\w*|cech\w*|specification\w*|feature\w*)\b/i,
+    requestPattern:
+      /\b(specyfik\w*|parametr\w*|funkcj\w*|cech\w*|specification\w*|feature\w*|procesor\w*|cpu|chip\w*|snapdragon|exynos|tensor|ram\b|pamięc\w*|wariant\w*|android\w*|bater\w*|kamer\w*|wyświetl\w*|działan\w*|plik\w*|powiadom\w*|kontakt\w*|kalendar\w*|sms|połączen\w*|bezpieczeństw\w*|wsparc\w*)\b/i,
+    evidencePattern:
+      /\b(specyfik\w*|parametr\w*|funkcj\w*|cech\w*|specification\w*|feature\w*|procesor\w*|cpu|chip\w*|snapdragon|exynos|tensor|ram\b|pamięc\w*|wariant\w*|android\w*|bater\w*|kamer\w*|wyświetl\w*|działan\w*|plik\w*|powiadom\w*|kontakt\w*|kalendar\w*|sms|połączen\w*|bezpieczeństw\w*|wsparc\w*)\b/i,
   },
   {
     id: "recommendation",
@@ -694,7 +696,9 @@ const buildResearchState = (
   const searches = context.stepResults.filter((step) => step.toolName === "web.search");
   const fetches = context.stepResults.filter((step) => step.toolName === "web.fetch");
   const visitedUrls = uniqueFetchedUrls(context.stepResults);
-  const slots = requestedResearchSlots(context.originalRequest).map((slot) => {
+  const requestedSlots = requestedResearchSlots(context.originalRequest);
+  const substantiveSlots = requestedSlots.filter((slot) => slot.id !== "sources");
+  const slots = requestedSlots.map((slot) => {
     const relevantSearches = searches.filter((step) => {
       const text = [searchQuery(step), ...webSearchResults(step).map(resultText)].join(
         " ",
@@ -752,7 +756,8 @@ const buildResearchState = (
   const totalActions = searches.length + fetches.length;
   const allConfirmed = slots.length > 0 && slots.every((slot) => slot.status === "CONFIRMED");
   let stopReason: ResearchStopReason | null = null;
-  if (allConfirmed) stopReason = "complete";
+  if (substantiveSlots.length === 0) stopReason = "insufficient_evidence";
+  else if (allConfirmed) stopReason = "complete";
   else if (totalActions >= MAX_RESEARCH_ACTIONS) stopReason = "budget";
   else if (stagnationCounter >= STAGNATION_THRESHOLD) stopReason = "stagnation";
   else if (
