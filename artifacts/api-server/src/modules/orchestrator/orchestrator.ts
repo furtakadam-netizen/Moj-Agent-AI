@@ -48,8 +48,13 @@ import {
 import type {
   ModelDecision,
   ModelDecisionContext,
+  ResearchStateSummary,
 } from "../ai/provider";
-import { getOpenAIProviderErrorMetadata } from "../ai/provider";
+import {
+  evaluateResearchState,
+  getOpenAIProviderErrorMetadata,
+  PARTIAL_RESEARCH_RESPONSE_PREFIX,
+} from "../ai/provider";
 
 const OWNER_SCOPE = "anonymous";
 
@@ -283,6 +288,7 @@ function completedResults(
       sequence: step.sequence,
       toolName: step.toolName,
       result: step.result,
+      input: step.input,
     }));
 }
 
@@ -298,6 +304,8 @@ function isPermanentQuotaProviderError(error: unknown): boolean {
 
 function buildPartialResearchResult(
   steps: StoredStep[],
+  researchState?: ResearchStateSummary,
+  stopReason?: ResearchStateSummary["stopReason"],
 ): AgentMessageResponse | null {
   const researchSteps = steps.filter(
     (step) =>
@@ -345,6 +353,26 @@ function buildPartialResearchResult(
     }
   }
 
+  if (researchState) {
+    const statusLines = (status: ResearchStateSummary["slots"][number]["status"]) =>
+      researchState.slots
+        .filter((slot) => slot.status === status)
+        .map((slot) => slot.requirement)
+        .join(", ");
+    lines.push(
+      `\nPokrycie celu — potwierdzone: ${statusLines("CONFIRMED") || "brak"}; ` +
+        `częściowe: ${statusLines("PARTIAL") || "brak"}; ` +
+        `brakujące: ${statusLines("MISSING") || "brak"}.`,
+    );
+    lines.push(
+      `Stan fallbacku: ${researchState.totalActions} akcji researchowych, ` +
+        `stagnacja ${researchState.stagnationCounter}.`,
+    );
+    const reason = stopReason ?? researchState.stopReason;
+    if (reason && reason !== "complete") {
+      lines.push(`Powód zatrzymania researchu: ${reason}.`);
+    }
+  }
   lines.push("\nŹródła:");
   for (const source of sources) lines.push(`- ${source}`);
   lines.push("\nStatus: częściowy wynik — brak finalnej syntezy modelu.");
@@ -889,6 +917,72 @@ export async function runTaskPlan(
           generated,
           decisionRun.actionId,
         );
+        if (
+          generated.source === "fallback" &&
+          modelDecision.response.startsWith(PARTIAL_RESEARCH_RESPONSE_PREFIX)
+        ) {
+          const state = evaluateResearchState(
+            decisionContext(plan, steps, reviewDecision),
+          );
+          const encodedReason = modelDecision.response.match(/\breason=([a-z_]+)/i)?.[1];
+          const reason =
+            encodedReason === "budget" ||
+            encodedReason === "stagnation" ||
+            encodedReason === "no_new_sources" ||
+            encodedReason === "no_new_queries"
+              ? encodedReason
+              : state.stopReason ?? "no_new_sources";
+          const partialState: ResearchStateSummary = {
+            ...state,
+            stopReason: reason,
+          };
+          const partialResult = buildPartialResearchResult(
+            steps,
+            partialState,
+            reason,
+          );
+          if (!partialResult) {
+            throw new TaskStateConflictError(
+              "Partial research decision has no completed web results",
+            );
+          }
+          await db
+            .update(agentPlanSteps)
+            .set({ status: PLAN_STEP_STATUS.SKIPPED, updatedAt: new Date() })
+            .where(
+              and(
+                eq(agentPlanSteps.planId, plan.id),
+                inArray(agentPlanSteps.status, [
+                  PLAN_STEP_STATUS.PENDING,
+                  PLAN_STEP_STATUS.READY,
+                  PLAN_STEP_STATUS.EXECUTING,
+                  PLAN_STEP_STATUS.WAITING_HUMAN,
+                ]),
+                not(eq(agentPlanSteps.id, synthesisStep.id)),
+              ),
+            );
+          await updateStep(synthesisStep.id, {
+            status: PLAN_STEP_STATUS.FAILED,
+            error: `Research zakończony częściowo: ${reason}`,
+            completedAt: new Date(),
+          });
+          await updatePlan(plan.id, {
+            status: PLAN_STATUS.FAILED,
+            failureInfo: {
+              planId: plan.id,
+              stepId: synthesisStep.id,
+              sequence: synthesisStep.sequence,
+              decisionSequence,
+              toolName: synthesisStep.toolName,
+              message: `Research zakończony częściowo: ${reason}`,
+              correction: null,
+              kind: "PARTIAL_RESULT",
+              partialResult: true,
+            },
+            finalResult: partialResult,
+          });
+          return getTaskSnapshot(plan.id);
+        }
         await db
           .update(agentPlanSteps)
           .set({ status: PLAN_STEP_STATUS.SKIPPED, updatedAt: new Date() })
@@ -959,7 +1053,12 @@ export async function runTaskPlan(
       const partialResult =
         next.toolName === "final.synthesis" &&
         isPermanentQuotaProviderError(error)
-          ? buildPartialResearchResult(steps)
+          ? buildPartialResearchResult(
+              steps,
+              evaluateResearchState(
+                decisionContext(plan, steps, reviewDecision),
+              ),
+            )
           : null;
       await persistStepFailure(
         planId,

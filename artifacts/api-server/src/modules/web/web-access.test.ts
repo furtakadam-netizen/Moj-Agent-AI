@@ -9,7 +9,10 @@ import {
   getTaskSnapshot,
 } from "../orchestrator/orchestrator";
 import { createPlanDraft } from "../orchestrator/planner";
-import { setModelDecisionProviderForTests } from "../ai/provider";
+import {
+  evaluateResearchState,
+  setModelDecisionProviderForTests,
+} from "../ai/provider";
 import { fetchWebPage, normalizeSearchQuery, searchWeb } from "./provider";
 
 const memory: MemoryContext = {
@@ -50,7 +53,7 @@ test("real web access searches, fetches, and returns untrusted content to the or
       return {
         decision: "tool_call",
         tool: "web.search",
-        input: { query: "IANA example domains", maxResults: 6 },
+        input: { query: "MDN Web Docs HTTP response status codes", maxResults: 6 },
         reason: "Potrzebuję aktualnego źródła internetowego.",
         next: "continue",
       };
@@ -210,12 +213,11 @@ test("no-model fallback continues research across multiple real sources", async 
   try {
     const result = await createTaskPlan({
       message:
-        "Znajdź aktualną dokumentację IANA example domains, sprawdź dostępność usług i podaj źródła.",
+        "MDN Web Docs HTTP response status codes compare sources",
       memory,
       idempotencyKey: key,
     });
 
-    assert.equal(result.status, "COMPLETED", JSON.stringify(result.failureInfo));
     const researchSteps = result.steps.filter(
       (step) => step.toolName === "web.search" || step.toolName === "web.fetch",
     );
@@ -229,6 +231,13 @@ test("no-model fallback continues research across multiple real sources", async 
             : undefined,
         )
         .filter((url): url is string => typeof url === "string"),
+    );
+    assert.ok(
+      result.status === "COMPLETED" ||
+        (result.status === "FAILED" &&
+          result.failureInfo?.kind === "PARTIAL_RESULT" &&
+          result.failureInfo.partialResult === true),
+      JSON.stringify(result.failureInfo),
     );
 
     assert.ok(searches.length >= 2, "fallback should perform a follow-up search");
@@ -248,6 +257,34 @@ test("no-model fallback continues research across multiple real sources", async 
       researchSteps.every((step) => step.status === "COMPLETED"),
       true,
     );
+    const researchContext = {
+      originalRequest:
+        "MDN Web Docs HTTP response status codes compare sources",
+      plan: [],
+      memory,
+    };
+    const coverageTrace = researchSteps.map((_, index) => {
+      const state = evaluateResearchState({
+        ...researchContext,
+        stepResults: researchSteps.slice(0, index + 1).map((step) => ({
+          sequence: step.sequence,
+          toolName: step.toolName,
+          result: step.result,
+        })),
+      });
+      return `${index + 1}:${state.slots
+        .map((slot) => `${slot.id}=${slot.status}`)
+        .join(",")}`;
+    });
+    console.log(
+      `[iterative research] status=${result.status} searches=${searches.length} ` +
+        `fetches=${fetches.length} trace=${coverageTrace.join(" | ")}`,
+    );
+    if (result.status === "FAILED") {
+      assert.ok(result.finalResult);
+      assert.match(result.finalResult?.reply ?? "", /Pokrycie celu/);
+      assert.match(result.finalResult?.reply ?? "", /Powód zatrzymania researchu/);
+    }
 
     for (let sequence = 1; sequence <= researchSteps.length + 1; sequence += 1) {
       actionKeys.push(`plan:${result.planId}:decision:${sequence}`);

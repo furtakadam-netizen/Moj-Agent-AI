@@ -555,10 +555,15 @@ const buildResearchState = (
     const slotVisitedUrls = relevantFetches
       .map((step) => asResultRecord(step.result)?.url)
       .filter((url): url is string => typeof url === "string");
+    const status: ResearchSlotStatus = confirmed
+      ? "CONFIRMED"
+      : partial
+        ? "PARTIAL"
+        : "MISSING";
     return {
       id: slot.id,
       requirement: slot.requirement,
-      status: confirmed ? "CONFIRMED" : partial ? "PARTIAL" : "MISSING",
+      status,
       attempts: Math.min(MAX_RESEARCH_SLOT_ATTEMPTS, relevantActions.length),
       usedQueryHashes: [...new Set(usedQueryHashes)],
       visitedUrls: [...new Set(slot.id === "sources" ? visitedUrls : slotVisitedUrls)],
@@ -640,7 +645,6 @@ const researchSubjectTerms = (request: string): string[] => {
 
 const followUpResearchQuery = (
   context: ModelDecisionContext,
-  state: ResearchStateSummary,
   slot: ResearchSlotState,
 ): string | undefined => {
   const definition = [...RESEARCH_FOCUSES, ...MARKET_SLOTS, SOURCES_SLOT].find(
@@ -756,12 +760,14 @@ const deterministicDecision = (
     };
   }
   if (isWebResearchRequest(context.originalRequest)) {
-    const source = nextUnfetchedWebSource(context);
+    const state = evaluateResearchState(context);
     const latestSearch = webSearchSteps.at(-1);
     const latestFetch = webFetchSteps.at(-1);
     const latestSearchNeedsFetch =
       Boolean(latestSearch) &&
       (!latestFetch || latestSearch!.sequence > latestFetch.sequence);
+    const slot = selectResearchSlot(state);
+    const source = slot ? nextUnfetchedWebSource(context, slot) : undefined;
     if (source && latestSearchNeedsFetch) {
       return {
         decision: "tool_call",
@@ -771,19 +777,48 @@ const deterministicDecision = (
         next: "continue",
       };
     }
-    if (researchNeedsContinuation(context)) {
+    if (state.stopReason === "complete") {
+      return {
+        decision: "final",
+        response: "Zebrane źródła pokrywają wszystkie wyraźnie wskazane aspekty celu.",
+        reason: "Research został zakończony po potwierdzeniu wymaganych slotów.",
+        next: "stop",
+      };
+    }
+    if (state.stopReason) {
+      return {
+        decision: "final",
+        response: partialResearchResponse(state, state.stopReason),
+        reason: "Research zatrzymano bez udawania pełnego pokrycia celu.",
+        next: "stop",
+      };
+    }
+    if (slot) {
+      const query = followUpResearchQuery(context, slot);
+      if (query) {
       return {
         decision: "tool_call",
         tool: "web.search",
         input: {
-          query: followUpResearchQuery(context),
+          query,
           maxResults: 8,
         },
         reason:
           "Dotychczasowe źródła nie pokrywają jeszcze wszystkich aspektów celu; szukam uzupełniających informacji.",
         next: "continue",
       };
+      }
     }
+    const noNewSourceState: ResearchStateSummary = {
+      ...state,
+      stopReason: "no_new_sources",
+    };
+    return {
+      decision: "final",
+      response: partialResearchResponse(noNewSourceState, "no_new_sources"),
+      reason: "Nie ma nowego, nieodwiedzonego źródła ani nowego zapytania dla brakujących slotów.",
+      next: "stop",
+    };
   }
   if (trip && !completedTools.has("flights.search")) {
     return {
