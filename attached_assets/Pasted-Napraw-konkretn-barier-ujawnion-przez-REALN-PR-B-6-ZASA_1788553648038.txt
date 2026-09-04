@@ -1,0 +1,377 @@
+Napraw konkretną barierę ujawnioną przez REALNĄ PRÓBĘ 6.
+
+ZASADA PRACY
+
+TY PISZESZ KOD.
+MY TESTUJEMY.
+
+Po implementacji:
+
+* minimalny typecheck/compile;
+* raport;
+* STOP.
+
+NIE wykonuj:
+
+* testu Samsunga;
+* E2E;
+* live web;
+* web.search/web.fetch na żywo;
+* controlled tests;
+* mocked tests;
+* pełnego suite;
+* szerokiego audytu.
+
+WYNIK REALNEJ PRÓBY 6
+
+Agent poprawnie NIE zwrócił false COMPLETED.
+
+Agent poprawnie NIE przeszedł do WAITING_HUMAN.
+
+Zakończył:
+
+PARTIAL_RESEARCH_RESULT reason=stagnation
+
+Stan evidence:
+
+* confirmed:
+    * comparison
+    * specification
+    * pricing:netherlands
+    * availability:netherlands
+    * sources
+* partial:
+    * candidate_evidence
+* missing:
+    * pricing:poland
+    * availability:poland
+
+To oznacza:
+
+SYSTEM WIEDZIAŁ DOKŁADNIE, CZEGO BRAKUJE,
+ALE ZATRZYMAŁ RESEARCH JAKO STAGNATION,
+ZAMIAST SKIEROWAĆ KOLEJNE DZIAŁANIA PRECYZYJNIE NA TE BRAKI.
+
+To jest obecna bariera.
+
+GŁÓWNY CEL POPRAWKI
+
+Jeżeli ResearchState ma jawne:
+
+MISSING
+lub
+PARTIAL
+
+to agent powinien używać ich jako bezpośredniego celu kolejnego research action.
+
+Schemat:
+
+USER GOAL
+→ ResearchState
+→ MISSING/PARTIAL REQUIREMENTS
+→ TARGETED QUERY
+→ TARGETED SOURCE
+→ FETCH
+→ RE-EVALUATE
+→ następny brak
+→ GOAL ACHIEVED lub prawdziwy PARTIAL_RESULT.
+
+Nie:
+
+ResearchState zna brak
+→ ogólne kolejne query
+→ brak postępu
+→ stagnation.
+
+TARGETED MISSING-EVIDENCE RECOVERY
+
+Dodaj minimalny mechanizm, który przed uznaniem stagnation sprawdza:
+
+1. jakie requirements są nadal MISSING;
+2. jakie requirements są PARTIAL;
+3. czy dla któregoś z nich pozostała jeszcze niewykorzystana próba;
+4. czy można wygenerować nowe, bardziej precyzyjne query;
+5. czy istnieje nieodwiedzony source/domain dla tego requirement.
+
+Jeżeli TAK:
+
+nie kończ przez stagnation.
+
+Wygeneruj targeted recovery action.
+
+PRIORYTET REQUIREMENTS
+
+Kolejne działanie powinno wybierać brak według rozsądnego priorytetu:
+
+1. MISSING wymagane do completion;
+2. PARTIAL wymagane do completion;
+3. requirement związany z obecnym najlepszym candidate;
+4. requirement, którego zdobycie może jednocześnie potwierdzić kilka slotów;
+5. dopiero mniej istotne dane.
+
+Nie buduj dużego planera.
+
+Wystarczy deterministyczna, przewidywalna kolejność.
+
+QUERY GENERATION
+
+Targeted query musi być budowane z:
+
+ORIGINAL USER GOAL
++
+CURRENT CANDIDATE, jeśli istnieje
++
+MISSING/PARTIAL REQUIREMENT
++
+MARKET/CONTEXT, jeśli istnieje.
+
+Przykładowa logika:
+
+jeżeli:
+candidate = konkretny Samsung
+missing = price@PL
+
+query powinno być semantycznie podobne do:
+
+<candidate> cena Polska
+lub
+<candidate> sklep Polska
+lub
+<candidate> PLN
+
+Jeżeli:
+missing = availability@PL
+
+query powinno celować w:
+
+<candidate> dostępność Polska
+<candidate> sklep Polska
+<candidate> dostępny
+
+Jeżeli:
+partial = candidate_evidence
+
+query powinno celować w konkretną kartę produktu:
+
+<candidate> official specifications price
+
+Nie hardkoduj Samsunga.
+
+MARKET-AWARE RECOVERY
+
+Zachowaj istniejące:
+
+* price@PL
+* price@NL
+* availability@PL
+* availability@NL.
+
+Jeżeli brakuje tylko rynku PL:
+
+nie generuj ogólnego query dla Europy.
+
+Celuj w PL.
+
+Jeżeli brakuje NL:
+
+celuj w NL.
+
+Nie mieszaj rynków.
+
+CANDIDATE-AWARE RECOVERY
+
+Jeżeli istnieje już konkretny najlepszy/promising candidate:
+
+najpierw próbuj uzupełnić evidence właśnie dla niego.
+
+Nie wracaj bez potrzeby do szerokiego discovery.
+
+Dopiero jeśli:
+
+* nie można znaleźć brakującego evidence dla tego candidate;
+* wyczerpano jego sensowne próby;
+* istnieje lepszy alternatywny candidate;
+
+agent może sam przejść do kolejnego kandydata.
+
+Nie pytaj użytkownika.
+
+STAGNATION — NOWA SEMANTYKA
+
+Stagnation NIE może oznaczać tylko:
+
+„2 ostatnie akcje nie zwiększyły liczby confirmed slots”.
+
+Przed stagnation wykonaj logiczną kontrolę:
+
+Czy pozostał MISSING/PARTIAL requirement z:
+
+* niewykorzystanym attempt budget;
+* nowym możliwym query;
+* nowym możliwym źródłem?
+
+Jeżeli TAK:
+
+to NIE jest jeszcze prawdziwa stagnation.
+
+To jest:
+
+TARGETED_RECOVERY_AVAILABLE.
+
+Dopiero gdy:
+
+* brak nowych sensownych query;
+* brak nowych źródeł;
+* attempts wyczerpane;
+* albo global research budget wyczerpany;
+
+można uznać:
+
+STAGNATION / PARTIAL_RESULT.
+
+NIE ZWIĘKSZAJ BUDŻETÓW
+
+Na tym etapie NIE zwiększaj:
+
+* 8 research actions;
+* 3 attempts per slot;
+* stagnation threshold = 2.
+
+Najpierw wykorzystaj istniejący budżet inteligentniej.
+
+Targeted recovery zużywa normalny research budget.
+
+DEDUP
+
+Zachowaj:
+
+* queryHash;
+* used query hashes;
+* visited URLs;
+* fetched URLs;
+* domain diversity.
+
+Targeted recovery musi generować rzeczywiście nowy query variant.
+
+Nie może w kółko produkować tego samego zapytania tylko z inną kolejnością słów.
+
+CANDIDATE_EVIDENCE
+
+Nie cofaj obecnego candidate_evidence.
+
+Jeżeli candidate_evidence jest PARTIAL:
+
+targeted recovery powinien próbować znaleźć konkretną kartę/źródło produktu dla tego samego candidate.
+
+Nie wolno obniżyć wymagań tylko po to, by dojść do COMPLETE.
+
+COMPLETION
+
+Nie zmieniaj obecnego completion contract.
+
+FULL COMPLETE tylko gdy wszystkie wymagane evidence są wystarczająco potwierdzone.
+
+Jeżeli po targeted recovery nadal brakuje evidence:
+
+PARTIAL_RESULT.
+
+To jest poprawne zachowanie.
+
+Nie fałszuj sukcesu.
+
+ZACHOWAJ AUTONOMY
+
+Agent ma sam:
+
+* wykryć brak;
+* zdecydować, którego braku szukać najpierw;
+* wygenerować nowe query;
+* wybrać nowe źródło;
+* zmienić kandydata, jeśli to konieczne;
+* zdecydować, kiedy dalszy research nie ma sensu.
+
+Człowiek nie jest potrzebny w tym mechanizmie.
+
+NIE RUSZAJ
+
+Nie zmieniaj:
+
+* Human Gateway;
+* Autonomous Barrier Recovery;
+* Policy Engine;
+* Action Gateway poza absolutnie konieczną integracją;
+* Persistent Runner poza absolutnie konieczną integracją;
+* Android/Local Agent;
+* Gmail;
+* UI;
+* OpenAI quota handling;
+* Bing RSS;
+* globalnej architektury;
+* Model-to-Model Gateway;
+* Lessons/Self-Improvement.
+
+NIE TESTUJ
+
+Po implementacji wykonaj wyłącznie:
+
+* minimalny typecheck/compile;
+* git diff –check.
+
+NIE wykonuj:
+
+* testu Samsunga;
+* live web;
+* web.search;
+* web.fetch;
+* E2E;
+* controlled tests;
+* mocked tests;
+* pełnego suite.
+
+Potem RAPORT i STOP.
+
+RAPORT
+
+Podaj:
+
+1. dokładnie dlaczego próba 6 zatrzymała się przez stagnation mimo jawnych missing slots;
+2. gdzie w kodzie stagnation była oceniana zbyt wcześnie;
+3. jak teraz wykrywasz TARGETED_RECOVERY_AVAILABLE;
+4. jak wybierany jest następny missing/partial requirement;
+5. jak działa priorytet MISSING vs PARTIAL;
+6. jak current candidate wpływa na recovery;
+7. jak market wpływa na query;
+8. jak budowane jest targeted query;
+9. jak unikasz powtarzania query;
+10. jak wybierane jest nowe źródło;
+11. kiedy agent może porzucić obecnego candidate;
+12. kiedy stagnation jest teraz uznawana za prawdziwą;
+13. czy global budget nadal wynosi 8;
+14. czy attempts/slot nadal wynoszą 3;
+15. czy stagnation threshold nadal wynosi 2;
+16. czy candidate_evidence pozostało bez osłabienia;
+17. czy Autonomous Barrier Recovery pozostało bez zmian;
+18. jakie pliki zmieniłeś;
+19. potwierdzenie, że nie wykonywałeś testów funkcjonalnych;
+20. czy MY możemy wykonać próbę 7.
+
+Po raporcie STOP.
+
+KLUCZOWA ZASADA
+
+JEŚLI SYSTEM WIE, CZEGO MU BRAKUJE, TO KOLEJNE DZIAŁANIE MA BYĆ SKIEROWANE WŁAŚNIE NA TEN BRAK.
+
+Nie:
+
+„brak postępu → stagnation”
+
+dopóki istnieje:
+
+MISSING/PARTIAL + próby + nowe query + nowe źródła.
+
+Prawidłowo:
+
+MISSING
+→ TARGETED RECOVERY
+→ RE-EVALUATE
+→ COMPLETE albo prawdziwy PARTIAL_RESULT.
