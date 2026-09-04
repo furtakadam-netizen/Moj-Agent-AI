@@ -1,0 +1,303 @@
+Pamiętasz, w jakim projekcie pracujesz?
+
+ETAP MODEL-DRIVEN TOOL CALLING + DECISION LOOP UZNAJ ZA UKOŃCZONY.
+
+Nie wracaj do zakończonych audytów ani nie przebudowuj istniejącego Action Runnera, Orchestratora, Evidence, Policy ani Human Gateway bez konkretnego błędu blokującego.
+
+Teraz najważniejszym ograniczeniem projektu nie jest już mechanizm autonomii, lecz ZAKRES REALNYCH MOŻLIWOŚCI AGENTA.
+
+NASTĘPNY ETAP: ROZBUDOWA REALNYCH NARZĘDZI PODRÓŻNYCH
+
+Cel:
+
+Agent ma zacząć wykonywać rzeczywiste wieloetapowe zadania, a nie tylko demonstracyjny workflow flights.search → final.
+
+Budujemy pierwszą rodzinę narzędzi podróżnych w oparciu o istniejący Tool Registry + Policy Engine + Action Gateway + Persistent Runner + Orchestrator.
+
+==================================================
+
+1. NIE PRZEBUDOWUJ FUNDAMENTU
+
+Wykorzystaj istniejące:
+
+* Tool Registry;
+* model-driven decision loop;
+* Persistent Plan;
+* Plan Steps;
+* Action Runner;
+* Policy;
+* Evidence;
+* Human Gateway;
+* retry;
+* idempotency;
+* recovery;
+* final synthesis.
+
+Nie twórz drugiego systemu wykonawczego.
+
+================================================== 2. FLIGHTS.SEARCH — DOPROWADŹ DO PEŁNEJ UŻYTECZNOŚCI
+
+Utrzymaj istniejące flights.search.
+
+Zweryfikuj, że agent może sam wybrać go na podstawie celu użytkownika.
+
+Nie zmieniaj go bez potrzeby.
+
+Live Amadeus pozostaje opcjonalny zależnie od konfiguracji. DEMO_OFFER ma być jawnie oznaczony jako demo i nigdy nie może być przedstawiany jako prawdziwa oferta.
+
+================================================== 3. DODAJ HOTELS.SEARCH
+
+Dodaj pierwsze nowe rzeczywiste narzędzie:
+
+hotels.search
+
+Ma być podłączone do Tool Registry.
+
+Musi mieć:
+
+* ścisły input schema;
+* ścisły output schema;
+* walidację;
+* opis dla modelu;
+* informację o idempotencji;
+* odpowiednią Policy;
+* wykonanie przez Action Gateway;
+* wykonanie przez Persistent Runner.
+
+Nie twórz fałszywych wyników przedstawianych jako live.
+
+Jeżeli nie ma jeszcze realnego providera hotelowego:
+
+* przygotuj prawidłową abstrakcję providera;
+* dodaj jawny tryb DEMO;
+* nie udawaj danych live;
+* architektura ma umożliwiać późniejsze podłączenie prawdziwego providera bez przebudowy orchestratora.
+
+================================================== 4. DODAJ TRANSPORT.SEARCH
+
+Dodaj ogólne narzędzie:
+
+transport.search
+
+Na tym etapie może obsługiwać dostępne dane/demo, ale kontrakt ma być przygotowany pod rzeczywiste źródła.
+
+Input powinien umożliwiać np.:
+
+* origin;
+* destination;
+* date;
+* time;
+* passengers;
+* transport mode.
+
+Nie implementuj jeszcze wszystkich przewoźników.
+
+Najważniejsza jest poprawna abstrakcja narzędzia.
+
+================================================== 5. PIERWSZY PRAWDZIWY WIELOETAPOWY SCENARIUSZ
+
+Po dodaniu narzędzi agent ma umieć obsłużyć zadanie:
+
+„Zaplanuj mi wyjazd do Barcelony na 18 września dla 2 osób. Znajdź najlepszy lot, hotel i sposób dotarcia z lotniska do hotelu.”
+
+Docelowy przebieg:
+
+USER GOAL
+↓
+MODEL PLAN/DECISION
+↓
+flights.search
+↓
+OBSERVE
+↓
+MODEL DECISION
+↓
+hotels.search
+↓
+OBSERVE
+↓
+MODEL DECISION
+↓
+transport.search
+↓
+OBSERVE
+↓
+MODEL DECISION
+↓
+FINAL SYNTHESIS
+
+Nie hardcoduj tej kolejności w orchestratorze.
+
+Model ma korzystać z Tool Registry i wyników poprzednich kroków.
+
+Jeżeli model uzna, że kolejność powinna być inna, orchestrator powinien to obsłużyć, o ile decyzja przejdzie walidację i Policy.
+
+================================================== 6. PORÓWNYWANIE WYNIKÓW
+
+Agent ma potrafić wykorzystać wyniki wielu narzędzi razem.
+
+Przykład:
+
+LOT:
+€120
+
+HOTEL:
+€240
+
+TRANSPORT:
+€35
+
+Agent powinien móc przygotować:
+
+* całkowity koszt;
+* porównanie opcji;
+* najlepszą rekomendację;
+* uzasadnienie.
+
+Nie wymagaj jeszcze automatycznej rezerwacji.
+
+================================================== 7. HUMAN GATEWAY
+
+Nie pytaj człowieka o rzeczy, które agent może zrobić sam.
+
+Human Gateway powinien zostać wykorzystany dopiero wtedy, gdy:
+
+* wymagane jest zatwierdzenie;
+* wymagane jest działanie dostępne tylko człowiekowi;
+* polityka wymaga decyzji człowieka.
+
+Przykład:
+
+„Znalazłem najlepszą opcję. Czy mam przejść do etapu wymagającego potwierdzenia?”
+
+Po APPROVE:
+
+→ plan kontynuuje.
+
+Po REJECT:
+
+→ plan zmienia kierunek albo kończy się zgodnie z decyzją.
+
+================================================== 8. PROVIDER ABSTRACTION
+
+Nie wiąż orchestratora z Amadeus ani konkretnym dostawcą hotelowym.
+
+Powinna istnieć abstrakcja:
+
+Tool
+→ Provider
+→ external API
+
+Orchestrator zna tylko Tool.
+
+Dzięki temu później można wymienić providera bez przebudowy agenta.
+
+================================================== 9. DEMO VS LIVE
+
+To bardzo ważne.
+
+Każdy wynik powinien jasno określać:
+
+LIVE
+albo
+DEMO
+
+Agent w finalnej odpowiedzi nie może sugerować, że DEMO jest rzeczywistą ofertą.
+
+Jeżeli provider jest niedostępny:
+
+„Nie mam obecnie dostępu do danych live.”
+
+a nie:
+
+„Znalazłem aktualną ofertę…”
+
+================================================== 10. TESTY
+
+Dodaj testy:
+
+1. Tool Registry zawiera flights.search.
+2. Tool Registry zawiera hotels.search.
+3. Tool Registry zawiera transport.search.
+4. Każde narzędzie ma schema input/output.
+5. Nieznane narzędzie jest odrzucane.
+6. Model może wybrać flights.search.
+7. Model może wybrać hotels.search.
+8. Model może wybrać transport.search.
+9. Wynik flights.search może zostać użyty przez następny krok.
+10. Wynik hotels.search może zostać użyty przez następny krok.
+11. Wyniki wielu narzędzi są dostępne dla final synthesis.
+12. DEMO jest oznaczone jako DEMO.
+13. Brak providera live nie jest przedstawiany jako live.
+14. Każdy tool call przechodzi Policy.
+15. Każdy tool call przechodzi Action Gateway.
+16. Retry działa przez istniejący runner.
+17. Recovery działa.
+18. Human Gateway działa.
+19. Istniejące flights.search nadal działa.
+20. Istniejący prosty chat nadal działa.
+
+================================================== 11. NIE DODAWAJ JESZCZE
+
+Nie implementuj teraz:
+
+* płatności;
+* automatycznych rezerwacji;
+* e-mail;
+* kalendarza;
+* kont użytkowników;
+* rozbudowanego UI;
+* kolejnego pełnego audytu.
+
+Najpierw chcemy, żeby agent miał kilka realnych narzędzi i potrafił sam je łączyć.
+
+================================================== 12. NAJWAŻNIEJSZE KRYTERIUM
+
+Po tym etapie użytkownik powinien móc powiedzieć jedno zdanie:
+
+„Zaplanuj mi wyjazd.”
+
+A agent powinien sam:
+
+* zrozumieć cel;
+* zdecydować, których narzędzi potrzebuje;
+* wykonać je;
+* analizować wyniki;
+* zdecydować, co dalej;
+* połączyć wyniki;
+* poprosić człowieka tylko wtedy, gdy jest to naprawdę konieczne;
+* przygotować końcowy rezultat.
+
+To jest kierunek projektu.
+
+Nie budujemy katalogu endpointów.
+
+BUDUJEMY ZDOLNOŚĆ AGENTA DO SAMODZIELNEGO WYKONYWANIA ZADAŃ.
+
+================================================== PO IMPLEMENTACJI
+
+Uruchom:
+
+* testy;
+* regresję;
+* typecheck;
+* build;
+* git diff –check;
+* rzeczywisty smoke test wieloetapowego zadania.
+
+Nie wykonuj pełnego audytu bezpieczeństwa ponownie.
+
+Raport końcowy:
+
+1. STATUS
+2. Nowe narzędzia
+3. Jak model je wybiera
+4. Jak wyniki są łączone
+5. Przykład rzeczywistego wieloetapowego workflow
+6. Human Gateway
+7. LIVE/DEMO
+8. Testy
+9. Ograniczenia
+10. JEDEN najlepszy następny etap
+
+BUDUJ, NIE TYLKO OPISUJ.
