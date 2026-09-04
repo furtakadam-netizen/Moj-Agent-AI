@@ -1,0 +1,272 @@
+AKTUALNY POSTĘP BUDOWY ASYSTENTA AI — WYBÓR NASTĘPNEGO ETAPU
+
+Nie zmieniaj teraz żadnego kodu.
+
+Chcę sprawdzić aktualny stan budowy mojego Asystenta AI i ustalić, jaki jeden konkretny etap powinniśmy teraz zbudować jako następny.
+
+WAŻNE — NIE POWTARZAJ ZAKOŃCZONYCH AUDYTÓW
+
+Nie wykonuj ponownie pełnego audytu bezpieczeństwa ani nie powtarzaj testów problemów, które zostały już wcześniej zweryfikowane.
+
+Uwzględnij ich aktualny status na podstawie dotychczasowych wyników:
+
+* fundament Action Runner / lease / fencing — już zbudowany i zweryfikowany;
+* Human Gateway — już zbudowany i zweryfikowany w dotychczasowym zakresie;
+* idempotency — już zweryfikowane;
+* HMAC Evidence — już zweryfikowane w dotychczasowym zakresie;
+* Canonical JSON — PASS WITH FINDINGS, bez High/Critical;
+* wcześniejsze 56/56 testów — PASS;
+* typecheck — PASS;
+* git diff --check — PASS.
+
+Nie wracaj teraz do szczegółowego audytowania tych elementów.
+
+Jeżeli któryś z wcześniejszych problemów pozostaje otwarty, np. Policy compositional bypass, tylko uwzględnij go jako otwarty element backlogu. Nie zatrzymuj przez niego całej analizy i nie implementuj go w tej turze.
+
+⸻
+
+1. SPRAWDŹ, CO FAKTYCZNIE JUŻ ZBUDOWALIŚMY
+
+Przejrzyj aktualny kod projektu i odpowiedz:
+
+Co już działa?
+
+Wypisz istniejące elementy Asystenta, np.:
+
+* interfejs rozmowy;
+* model AI;
+* agent/orchestrator;
+* pamięć;
+* Action;
+* tools;
+* zewnętrzne API;
+* Action Runner;
+* retry;
+* task state;
+* Human Gateway;
+* Evidence;
+* persistence;
+* restart recovery;
+* inne istniejące moduły.
+
+Dla każdego oznacz:
+
+🟢 DZIAŁA
+🟡 CZĘŚCIOWO
+🔴 BRAK
+
+Nie wykonuj ponownego security auditu tych elementów. Chodzi o stan funkcjonalny projektu.
+
+⸻
+
+2. NAJWAŻNIEJSZE — JAK DZIAŁA ASYSTENT DZISIAJ?
+
+Prześledź obecny rzeczywisty workflow użytkownika:
+
+UŻYTKOWNIK
+↓
+WIADOMOŚĆ
+↓
+MODEL AI
+↓
+DECYZJA
+↓
+TOOL / ACTION
+↓
+WYKONANIE
+↓
+WYNIK
+↓
+ODPOWIEDŹ
+
+Ustal, czy obecny system potrafi wykonywać:
+
+PLAN
+↓
+KROK 1
+↓
+WYNIK
+↓
+DECYZJA
+↓
+KROK 2
+↓
+WYNIK
+↓
+DECYZJA
+↓
+FINALNA ODPOWIEDŹ
+
+Jeżeli nie — wskaż dokładnie, czego brakuje.
+
+⸻
+
+3. SPRAWDŹ REALNE NARZĘDZIA
+
+Wypisz wszystkie obecnie dostępne tools/actions.
+
+Dla każdego podaj:
+
+Tool/Action	Co robi	Czy działa naprawdę?	Czy agent może go użyć?
+
+Nie interesuje mnie tylko liczba endpointów.
+
+Chcę wiedzieć:
+
+co mój Asystent może faktycznie zrobić dla mnie dzisiaj.
+
+⸻
+
+4. SPRAWDŹ INTEGRACJĘ Z MODELEM
+
+Ustal aktualny stan:
+
+* jaki model/provider jest używany;
+* czy model może wybierać narzędzia;
+* czy otrzymuje wyniki narzędzi;
+* czy może zdecydować o kolejnym kroku;
+* czy istnieje pętla agentowa;
+* czy istnieje planowanie zadań;
+* czy agent potrafi kontynuować zadanie po wyniku poprzedniego Action.
+
+Nie rób audytu bezpieczeństwa providera. Interesuje mnie funkcjonalność.
+
+⸻
+
+5. SPRAWDŹ PAMIĘĆ FUNKCJONALNIE
+
+Nie audytuj ponownie retencji ani bezpieczeństwa pamięci.
+
+Sprawdź tylko:
+
+* czy agent ma pamięć;
+* jakie rodzaje pamięci już istnieją;
+* czy agent może odczytać wcześniejszy kontekst;
+* czy może wykorzystać wcześniejsze informacje podczas nowego zadania;
+* czego jeszcze funkcjonalnie brakuje.
+
+⸻
+
+6. SPRAWDŹ AUTONOMIĘ
+
+Odpowiedz konkretnie:
+
+Co użytkownik może powiedzieć agentowi jednym zdaniem, a agent rzeczywiście wykona to sam?
+
+Podaj minimum 5 konkretnych przykładów, opartych wyłącznie na aktualnym kodzie.
+
+Następnie:
+
+Jakie 5 najbardziej naturalnych zadań użytkownik chciałby zlecić docelowemu Asystentowi, ale obecny system jeszcze ich nie potrafi?
+
+⸻
+
+7. OCEŃ, CZY MAMY JUŻ PRAWDZIWEGO AGENTA
+
+Odpowiedz jednoznacznie:
+
+Czy obecny projekt jest:
+
+A. Chatbotem z narzędziami
+
+czy
+
+B. Agentem wykonującym zadania
+
+czy
+
+C. Fundamentem agenta, któremu brakuje jeszcze warstwy autonomicznego wykonywania zadań
+
+Jeżeli wybierasz C/B/A — wyjaśnij krótko dlaczego.
+
+⸻
+
+8. WYBIERZ JEDEN NASTĘPNY ETAP BUDOWY
+
+Nie przedstawiaj mi teraz listy kilkunastu etapów.
+
+Wybierz JEDEN najlepszy następny etap, który najbardziej zwiększy realną funkcjonalność mojego Asystenta.
+
+Priorytet:
+
+1. realna użyteczność dla użytkownika;
+2. możliwość wykonywania prawdziwych zadań;
+3. możliwość wykorzystania istniejącego Action Runnera;
+4. możliwość późniejszego dodawania kolejnych narzędzi;
+5. nie niszczyć istniejącego fundamentu.
+
+Podaj:
+
+NASTĘPNY ETAP
+
+Nazwa:
+
+Cel:
+
+Dlaczego właśnie teraz:
+
+Co będę mógł zrobić po jego zakończeniu:
+
+Jak będzie działał workflow:
+
+...
+
+Jakie istniejące moduły wykorzystamy:
+
+Jakie nowe moduły trzeba dodać:
+
+Jakie będą kryteria ukończenia:
+
+⸻
+
+9. NIE IMPLEMENTUJ JESZCZE
+
+Ta tura jest wyłącznie analizą aktualnego stanu.
+
+Nie zmieniaj:
+
+* kodu;
+* testów;
+* konfiguracji;
+* bazy danych;
+* architektury.
+
+Na końcu obowiązkowo:
+
+CODE CHANGED: NO
+TESTS CHANGED: NO
+CONFIG CHANGED: NO
+
+⸻
+
+10. KOŃCOWE PODSUMOWANIE
+
+Zakończ dokładnie w tej formie:
+
+AKTUALNY STAN ASYSTENTA:
+...
+CO JUŻ POTRAFI:
+1.
+2.
+3.
+4.
+5.
+CZEGO JESZCZE BRAKUJE:
+1.
+2.
+3.
+4.
+5.
+TYP SYSTEMU:
+A / B / C
+NAJLEPSZY NASTĘPNY ETAP:
+...
+DLACZEGO TEN ETAP:
+...
+CO UŻYTKOWNIK BĘDZIE MÓGŁ ZROBIĆ PO JEGO UKOŃCZENIU:
+...
+CODE CHANGED: NO
+TESTS CHANGED: NO
+CONFIG CHANGED: NO
+
+Nie proponuj kolejnego audytu jako następnego etapu. Chcę teraz budować funkcjonalnego Asystenta, a nie prowadzić niekończące się audyty.
