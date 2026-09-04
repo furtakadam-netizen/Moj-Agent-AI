@@ -1,0 +1,116 @@
+Realny test Samsunga został wykonany po wdrożeniu Iterative Research MVP.
+
+Końcowy stan:
+
+PARTIAL_RESEARCH_RESULT
+reason=budget
+confirmed=pricing,location,sources
+partial=comparison,availability
+missing=recommendation
+
+To potwierdza, że Iterative Research działa i agent nie zatrzymuje się już automatycznie po pierwszym web.fetch.
+
+Nie zmieniaj teraz architektury ani nie zwiększaj automatycznie research budget.
+
+NOWY KONKRETNY PROBLEM
+
+Sprawdź dokładny trace tego planu i ustal, na co zostało wykorzystanych 8 akcji researchowych.
+
+Najważniejsze pytanie:
+
+czy recommendation została potraktowana jako slot wymagający znalezienia dowodu w internecie?
+
+Jeżeli tak, jest to błąd semantyczny.
+
+Rozróżnij minimalnie:
+
+EVIDENCE REQUIREMENTS
+
+Informacje, które trzeba znaleźć/zweryfikować narzędziami:
+
+* price
+* availability
+* specifications
+* market/location
+* sources
+* factual comparison inputs
+
+DERIVED OUTPUTS
+
+Elementy, które agent ma WYPROWADZIĆ z zebranych evidence:
+
+* recommendation
+* ranking
+* choice
+* conclusion
+* „best option”
+* final decision
+
+recommendation nie powinna konsumować web.search/web.fetch tylko dlatego, że nie jest CONFIRMED.
+
+Nie próbuj znaleźć w internecie „rekomendacji agenta dla siebie”.
+
+Agent powinien zebrać potrzebne fakty, a następnie na ich podstawie dokonać wyboru.
+
+ZADANIE
+
+1. Przeanalizuj trace dokładnie tego realnego testu.
+2. Pokaż wszystkie 8 wykorzystanych akcji w kolejności.
+3. Wskaż, które sloty powodowały każdą akcję.
+4. Sprawdź, czy jakaś akcja została zmarnowana na derived output typu recommendation.
+5. Sprawdź, czy comparison powinno być:
+    * evidence requirement,
+    * czy częściowo derived output.
+6. Sprawdź, dlaczego availability pozostało PARTIAL.
+7. Nie zwiększaj budżetu, dopóki nie ustalisz, czy obecne 8 akcji było wykorzystywane efektywnie.
+
+MINIMALNA POPRAWKA
+
+Jeżeli trace potwierdzi problem:
+
+dodaj tylko minimalne rozróżnienie:
+
+RESEARCHABLE / EVIDENCE REQUIREMENT
+
+vs
+
+DERIVED OUTPUT.
+
+Research loop ma zużywać web budget wyłącznie na wymagania wymagające zewnętrznych danych.
+
+Derived outputs mają być tworzone po zakończeniu zbierania evidence.
+
+Jeżeli OpenAI jest niedostępne, fallback powinien — w granicach danych, które rzeczywiście posiada — utworzyć deterministyczne podsumowanie/wybór albo jasno wskazać, że finalna jakościowa decyzja wymaga syntezy modelowej.
+
+Nie udawaj decyzji modelowej.
+
+NIE RUSZAJ
+
+* Bing RSS;
+* jakości web.search;
+* web.fetch;
+* Evidence;
+* Androida;
+* Local Bridge;
+* pamięci;
+* Gmaila;
+* UI;
+* limitu 8 akcji, chyba że trace jednoznacznie pokaże, że po usunięciu marnowanych kroków nadal jest za mały.
+
+RAPORT
+
+Podaj:
+
+1. wszystkie 8 akcji realnego testu Samsunga;
+2. slot obsługiwany przez każdą akcję;
+3. które akcje zwiększyły coverage;
+4. które nie dały progressu;
+5. czy recommendation konsumowała research budget;
+6. dlaczego comparison pozostało PARTIAL;
+7. dlaczego availability pozostało PARTIAL;
+8. minimalną wprowadzoną zmianę;
+9. czy po zmianie ten sam test ma szansę dojść do wyboru telefonu bez zwiększania budżetu.
+
+Nie wykonuj szerokiego audytu.
+
+Napraw tylko konkretną barierę ujawnioną przez ten realny test.
