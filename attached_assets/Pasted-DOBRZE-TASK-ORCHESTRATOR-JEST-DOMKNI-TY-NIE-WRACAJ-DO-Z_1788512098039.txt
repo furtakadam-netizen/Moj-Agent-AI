@@ -1,0 +1,404 @@
+DOBRZE. TASK ORCHESTRATOR JEST DOMKNIĘTY.
+
+NIE WRACAJ DO ZAKOŃCZONYCH AUDYTÓW I NIE PRZEBUDOWUJ ISTNIEJĄCEGO RUNNERA.
+
+PRZECHODZIMY DO NASTĘPNEGO ETAPU:
+
+MODEL-DRIVEN TOOL CALLING + DECISION LOOP
+
+Najważniejszy cel projektu pozostaje niezmienny:
+
+BUDUJEMY PRYWATNEGO, AUTONOMICZNEGO AGENTA.
+
+Człowiek ma być „czynnikiem ludzkim” — osobą, która przejmuje tylko te czynności/decyzje, których agent sam nie może wykonać albo których zgodnie z polityką nie powinien wykonać sam.
+
+Nie buduj systemu, w którym użytkownik ręcznie steruje każdym krokiem.
+
+==================================================
+CEL ETAPU
+
+Obecnie planner jest deterministyczny i obsługuje głównie:
+
+* flights.search
+* final.synthesis
+
+Teraz dodaj warstwę, dzięki której MODEL AI może podejmować strukturalne decyzje dotyczące kolejnego kroku.
+
+Docelowa pętla:
+
+USER GOAL
+→ UNDERSTAND
+→ PLAN
+→ TOOL DECISION
+→ POLICY
+→ ACTION
+→ OBSERVE
+→ DECIDE
+→ NEXT ACTION
+→ …
+→ HUMAN GATEWAY, JEŚLI POTRZEBNY
+→ CONTINUE
+→ FINAL SYNTHESIS
+
+Model może proponować następny krok.
+
+Model NIE MOŻE bezpośrednio wykonywać narzędzia.
+
+Każde rzeczywiste wykonanie nadal musi przejść:
+
+MODEL DECISION
+→ VALIDATION
+→ TOOL REGISTRY
+→ POLICY ENGINE
+→ ACTION GATEWAY
+→ PERSISTENT ACTION RUNNER
+→ EVIDENCE / VERIFICATION
+→ RESULT
+
+==================================================
+
+1. MODEL TOOL CALL CONTRACT
+    ==================================================
+
+Zaprojektuj strukturalny kontrakt dla decyzji modelu.
+
+Model powinien móc zwrócić np.:
+
+{
+“decision”: “tool_call”,
+“tool”: “flights.search”,
+“input”: {…},
+“reason”: “…”,
+“next”: “continue”
+}
+
+albo:
+
+{
+“decision”: “final”,
+“response”: “…”
+}
+
+albo:
+
+{
+“decision”: “human_required”,
+“reason”: “…”,
+“request”: “…”
+}
+
+Nie przyjmuj arbitralnego tekstu jako instrukcji wykonania.
+
+Odpowiedź modelu musi przejść ścisłą walidację strukturalną.
+
+Nieznane decyzje i nieznane narzędzia mają być odrzucane.
+
+==================================================
+2. TOOL REGISTRY JAKO ŹRÓDŁO PRAWDY
+
+Model powinien otrzymywać opis dostępnych narzędzi z Tool Registry.
+
+Nie hardcoduj listy narzędzi w orchestratorze.
+
+Registry ma być jedynym źródłem informacji:
+
+* jakie narzędzia istnieją;
+* do czego służą;
+* jaki mają input;
+* jaki mają output;
+* jakie mają ograniczenia;
+* czy wymagają człowieka;
+* czy są idempotentne.
+
+Dodanie nowego narzędzia nie powinno wymagać przepisywania decision loop.
+
+==================================================
+3. OBSERVE → DECIDE
+
+Po zakończeniu każdego kroku agent nie może automatycznie zakładać, że plan jest skończony.
+
+Ma wykonać:
+
+RESULT
+→ OBSERVE
+→ MODEL DECISION
+
+Model otrzymuje:
+
+* pierwotne zadanie;
+* aktualny plan;
+* ukończone kroki;
+* wyniki kroków;
+* aktualny MemoryContext;
+* dostępne narzędzia;
+* ewentualną decyzję człowieka.
+
+Następnie może:
+
+A. wykonać kolejny tool;
+B. zakończyć zadanie;
+C. poprosić o człowieka.
+
+==================================================
+4. NIEOGRANICZONA PĘTLA — ALE Z LIMITAMI
+
+Nie twórz nieskończonego loopa.
+
+Dodaj jawne limity:
+
+* maksymalna liczba kroków planu;
+* maksymalna liczba decyzji modelu;
+* maksymalny czas wykonywania planu;
+* maksymalny koszt/limit wywołań modelu, jeśli obecna architektura to umożliwia.
+
+Po przekroczeniu limitu:
+
+→ FAILED albo WAITING_HUMAN
+
+Nigdy nie wykonuj nieskończonych prób.
+
+==================================================
+5. HUMAN GATEWAY JAKO CZYNNIK LUDZKI
+
+To jest szczególnie ważne dla całego projektu.
+
+Human Gateway ma być miejscem, gdzie agent przekazuje zadanie człowiekowi, gdy sam nie może go wykonać.
+
+Przykład:
+
+AGENT:
+„Aby kontynuować, potrzebuję zalogowania się do serwisu i wykonania czynności dostępnej wyłącznie człowiekowi.”
+
+→ plan = WAITING_HUMAN
+
+→ użytkownik otrzymuje konkretne zadanie
+
+→ użytkownik wykonuje czynność / podejmuje decyzję
+
+→ wynik decyzji wraca do planu
+
+→ agent kontynuuje.
+
+Nie każ użytkownikowi ręcznie wykonywać czynności, które agent może wykonać sam.
+
+Human Gateway ma być wyjątkiem, a nie głównym workflow.
+
+==================================================
+6. MODEL NIE MOŻE OMIJAĆ POLICIES
+
+Każdy modelowy tool call musi przejść istniejący system autoryzacji.
+
+Nigdy:
+
+MODEL
+→ executor
+
+Zawsze:
+
+MODEL
+→ schema validation
+→ registry
+→ policy
+→ action gateway
+→ runner
+→ executor
+
+Nie twórz alternatywnej ścieżki wykonania.
+
+==================================================
+7. WYNIKI POPRZEDNICH KROKÓW
+
+Decision loop musi mieć dostęp do wyników wcześniejszych kroków.
+
+Model powinien móc zdecydować:
+
+„Wynik wyszukiwania lotów nie jest wystarczający, potrzebuję kolejnego kroku.”
+
+W przyszłości może to być:
+
+flights.search
+→ hotels.search
+→ transport.search
+→ comparison
+→ final
+
+Nie implementuj jeszcze hoteli ani transportu, jeżeli nie są gotowe.
+
+Najpierw spraw, aby mechanizm był OGÓLNY.
+
+==================================================
+8. FIRST REAL AUTONOMOUS SCENARIO
+
+Zademonstruj działanie na obecnym narzędziu:
+
+„Znajdź najlepszy lot z Warszawy do Barcelony 18 września dla 2 osób i przygotuj krótkie porównanie najlepszych ofert.”
+
+Nie chcę już tylko:
+
+deterministic planner
+→ flights.search
+→ final.synthesis
+
+Chcę:
+
+USER GOAL
+→ MODEL DECISION
+→ flights.search
+→ OBSERVE
+→ MODEL DECISION
+→ FINAL
+
+Model ma rzeczywiście podjąć decyzję o kolejnym kroku.
+
+Jeżeli wynik jest wystarczający:
+
+→ FINAL.
+
+Jeżeli nie:
+
+→ model powinien mieć możliwość zażądać kolejnego kroku.
+
+==================================================
+9. WAŻNE: NIE UDAWAJ AUTONOMII
+
+Nie implementuj fałszywego tool calling, gdzie backend tylko udaje, że model zdecydował.
+
+Jeżeli provider obsługuje natywne structured output / tool calling, wykorzystaj odpowiedni mechanizm.
+
+Jeżeli aktualny provider nie zapewnia wymaganej funkcji, zbuduj ścisły JSON decision contract i walidację po stronie backendu.
+
+W obu przypadkach backend pozostaje ostatecznym kontrolerem wykonania.
+
+==================================================
+10. PERSISTENCE
+
+Każda istotna decyzja modelu dotycząca planu musi być możliwa do odtworzenia.
+
+Zapisuj minimalny potrzebny stan:
+
+* decision;
+* plan/step context;
+* wybrane tool;
+* input;
+* rezultat decyzji;
+* timestamp;
+* powiązanie z planem i krokiem.
+
+Nie zapisuj niepotrzebnie całego MemoryContext jako trwałego evidence.
+
+Wykorzystaj istniejące zasady minimalizacji pamięci.
+
+==================================================
+11. RECOVERY
+
+Po restarcie:
+
+* plan ma być kontynuowany;
+* ukończone Action nie mogą zostać ponownie wykonane;
+* decyzje i kroki muszą być spójne;
+* orchestrator ma wiedzieć, czy należy:
+    * odzyskać istniejącą Action,
+    * wykonać kolejny krok,
+    * wykonać kolejną decyzję,
+    * czekać na człowieka,
+    * zakończyć plan.
+
+Nie twórz drugiego systemu recovery.
+
+==================================================
+12. TESTY
+
+Dodaj testy dla:
+
+1. model wybiera flights.search;
+2. model wybiera final;
+3. model prosi o human;
+4. nieznane tool odrzucone;
+5. nieprawidłowy input odrzucony;
+6. forged/nieautoryzowany tool call odrzucony;
+7. tool call zawsze przechodzi Policy;
+8. wynik toola trafia do następnej decyzji;
+9. model może zakończyć po wyniku;
+10. model może poprosić o kolejny krok;
+11. limit kroków działa;
+12. limit decyzji działa;
+13. Human Gateway → kontynuacja;
+14. restart nie wykonuje ukończonej Action ponownie;
+15. istniejący prosty chat działa;
+16. istniejące wyszukiwanie lotów działa;
+17. istniejący deterministic fallback nadal działa, jeśli model/provider jest niedostępny.
+
+==================================================
+13. NIE ROZBUDOWUJ TERAZ UI
+
+Wystarczy pokazać:
+
+* aktualny krok;
+* decyzję;
+* oczekiwanie na człowieka;
+* zakończenie.
+
+Nie przebudowuj całego interfejsu.
+
+==================================================
+14. NIE DODAWAJ JESZCZE NOWYCH INTEGRACJI
+
+Nie implementuj teraz:
+
+* hotels.search;
+* trains.search;
+* calendar;
+* email;
+* płatności;
+* bookingów.
+
+Najpierw spraw, aby agent umiał AUTONOMICZNIE WYBIERAĆ następny krok z istniejących możliwości.
+
+Potem dodawanie narzędzi będzie dużo bardziej wartościowe.
+
+==================================================
+15. NAJWAŻNIEJSZE KRYTERIUM
+
+Po tym etapie agent ma przestać być systemem:
+
+„z góry wiem, że wykonam A potem B”.
+
+Ma zacząć działać jako:
+
+„mam cel → sprawdzam dostępne możliwości → wybieram krok → obserwuję wynik → decyduję, co dalej”.
+
+To jest fundament prawdziwej autonomii.
+
+==================================================
+PO IMPLEMENTACJI
+
+Uruchom:
+
+* nowe testy;
+* regresję;
+* typecheck;
+* git diff –check;
+* rzeczywisty smoke test przez API.
+
+Nie wykonuj ponownie pełnego audytu bezpieczeństwa.
+
+RAPORT:
+
+1. STATUS
+2. Co zbudowano
+3. Jak model podejmuje decyzje
+4. Jak działa Tool Registry
+5. Jak działa OBSERVE → DECIDE
+6. Jak działa Human Gateway
+7. Jak działają limity
+8. Jak działa recovery
+9. Rzeczywisty autonomiczny workflow
+10. Testy
+11. Ograniczenia
+12. JEDEN najlepszy następny etap
+
+NAJWAŻNIEJSZE:
+
+NIE BUDUJ KOLEJNEGO DEMO.
+
+BUDUJ AGENTA, KTÓRY MA CORAZ WIĘKSZĄ ZDOLNOŚĆ SAMODZIELNEGO WYKONYWANIA ZADAŃ, A CZŁOWIEKA WYKORZYSTUJE JAKO CZYNNIK LUDZKI TAM, GDZIE JEST ON RZECZYWIŚCIE POTRZEBNY.
