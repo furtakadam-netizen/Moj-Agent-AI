@@ -1,0 +1,54 @@
+Możesz wysłać mu taki prompt:
+
+```text
+Opisz mi dokładnie, jak do tej pory został zbudowany projekt.
+
+Chcę otrzymać pełny, techniczny raport aktualnego stanu projektu — bez pomijania szczegółów i bez ogólnych stwierdzeń.
+
+Uwzględnij:
+
+1. Cel projektu i jego główne założenia.
+2. Obecną architekturę systemu.
+3. Wszystkie istniejące komponenty, między innymi:
+   - Orchestrator,
+   - Policy,
+   - Action Gateway,
+   - Verification,
+   - Human-in-the-loop,
+   - moduły modeli AI,
+   - narzędzia i integracje.
+4. Dokładny przepływ wykonania zadania krok po kroku:
+   - co dzieje się po otrzymaniu żądania,
+   - jak działa przepływ MODEL 1 → TOOL → RESULT → MODEL 2,
+   - gdzie podejmowane są decyzje,
+   - gdzie wymagane jest zatwierdzenie człowieka.
+5. Wszystkie obecnie zaimplementowane funkcje.
+6. Funkcje, które są częściowo zaimplementowane lub jeszcze nie działają.
+7. Strukturę plików i folderów projektu wraz z opisem roli każdego ważnego pliku.
+8. Wykorzystane technologie, biblioteki, API, modele i usługi zewnętrzne.
+9. Sposób konfiguracji zmiennych środowiskowych i kluczy API — bez ujawniania samych sekretów.
+10. Sposób obsługi błędów, w tym:
+    - HTTP 429,
+    - problemy z dostępnością API,
+    - timeouty,
+    - błędy narzędzi,
+    - fallbacki.
+11. Dlaczego fallback dla `flights.search` został użyty i czy jest zgodny z założeniami projektu.
+12. Aktualny status problemu z przepływem:
+    MODEL 1 → TOOL → RESULT → MODEL 2.
+13. Informacje o statusie HTTP 200 endpointu i rzeczywistym statusie zadania `FAILED`.
+14. Czy logowane jest `internal request ID`; jeśli nie, wskaż dokładnie, gdzie należy to dodać.
+15. Wszystkie znane błędy, ograniczenia, ryzyka i elementy wymagające poprawy.
+16. Stan testów — jakie testy istnieją, które przechodzą, a które kończą się błędem.
+17. Co zostało już ukończone, co jest w trakcie budowy, a czego jeszcze nie rozpoczęto.
+18. Jakie są najbliższe kroki rozwoju projektu, uporządkowane według priorytetu.
+
+Nie zmieniaj kodu i nie wdrażaj żadnych poprawek. Najpierw przygotuj wyłącznie dokładny raport analityczny na podstawie aktualnego stanu projektu.
+
+Na końcu dodaj trzy osobne sekcje:
+
+- „ZROBIONE”
+- „W TRAKCIE”
+- „DO ZROBIENIA”
+
+W przypadku braku pewności co do jakiejś informacji zaznacz to wyraźnie zamiast
