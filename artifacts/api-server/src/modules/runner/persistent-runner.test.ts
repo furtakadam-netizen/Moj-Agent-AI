@@ -23,6 +23,7 @@ import {
 import { evaluateActionPolicy } from "../policy/policy-engine";
 import {
   CorrectionRequiredError,
+  IdempotencyConflictError,
   runPersistentAction,
   VerificationFailedError,
   type EvidenceVerifier,
@@ -153,6 +154,85 @@ test("executes once and replays the persisted result", async () => {
     ),
   );
   assert.equal(action?.verificationStatus, "verified");
+});
+
+test("replays when the idempotency key and payload are identical", async () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+  const input = { message: "same", memory: { projects: ["one"] } };
+  let executions = 0;
+  const execute = async (value: typeof input) => {
+    executions += 1;
+    return { value: value.message };
+  };
+
+  const first = await runPersistentAction(
+    key,
+    "test.action",
+    execute,
+    verifier,
+    { initialInput: input },
+  );
+  const replay = await runPersistentAction(
+    key,
+    "test.action",
+    execute,
+    verifier,
+    { initialInput: input },
+  );
+
+  assert.equal(executions, 1);
+  assert.equal(first.replayed, false);
+  assert.equal(replay.replayed, true);
+  assert.deepEqual(replay.result, first.result);
+});
+
+test("rejects the same idempotency key when the payload changes", async () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+  let executions = 0;
+  const execute = async (input: { message: string }) => {
+    executions += 1;
+    return { value: input.message };
+  };
+
+  await runPersistentAction(key, "test.action", execute, verifier, {
+    initialInput: { message: "first" },
+  });
+  await assert.rejects(
+    runPersistentAction(key, "test.action", execute, verifier, {
+      initialInput: { message: "second" },
+    }),
+    IdempotencyConflictError,
+  );
+
+  assert.equal(executions, 1);
+});
+
+test("concurrent callers cannot bind one key to different payloads", async () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+  let executions = 0;
+  const execute = async (input: { message: string }) => {
+    executions += 1;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    return { value: input.message };
+  };
+
+  const settled = await Promise.allSettled([
+    runPersistentAction(key, "test.action", execute, verifier, {
+      initialInput: { message: "first" },
+    }),
+    runPersistentAction(key, "test.action", execute, verifier, {
+      initialInput: { message: "second" },
+    }),
+  ]);
+
+  assert.equal(settled.filter((result) => result.status === "fulfilled").length, 1);
+  const rejected = settled.find((result) => result.status === "rejected");
+  assert.ok(rejected && rejected.status === "rejected");
+  assert.ok(rejected.reason instanceof IdempotencyConflictError);
+  assert.equal(executions, 1);
 });
 
 test("retries a failed action with the same key", async () => {
@@ -850,7 +930,14 @@ test("replay denies a completed action with unverifiable evidence", async () => 
     idempotencyKey: key,
     status: "completed",
     result: { value: "tampered" },
-    evidence: { digest: "not-an-audit-envelope" },
+    evidence: {
+      action: "test.action",
+      inputHash: hash(undefined),
+      status: "completed",
+      verificationStatus: "verified",
+      outputHash: "not-the-result-hash",
+      proof: { digest: "not-an-audit-envelope" },
+    },
     verificationStatus: "verified",
   });
 
@@ -915,4 +1002,36 @@ test("Action Gateway rejects a forged policy grant", async () => {
     .from(agentActions)
     .where(eq(agentActions.idempotencyKey, key));
   assert.equal(actions.length, 0);
+});
+
+test("Action Gateway rejects a reused key with a different message payload", async () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+  const policy = evaluateActionPolicy("agent.message");
+  assert.equal(policy.decision, "allow");
+  if (policy.decision !== "allow") throw new Error("Agent message policy denied");
+  const memory = {
+    recentMessages: [],
+    relevantNotes: [],
+    preferences: [],
+    projects: [],
+  };
+
+  const first = await executeAgentMessageAction({
+    policyGrant: policy.grant,
+    idempotencyKey: key,
+    message: "pierwsza wiadomość",
+    memory,
+  });
+  assert.ok(first.reply);
+
+  await assert.rejects(
+    executeAgentMessageAction({
+      policyGrant: policy.grant,
+      idempotencyKey: key,
+      message: "inna wiadomość",
+      memory,
+    }),
+    IdempotencyConflictError,
+  );
 });

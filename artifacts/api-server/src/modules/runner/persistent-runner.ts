@@ -37,13 +37,27 @@ export interface ActionEvidence<E> {
   proof: E;
 }
 
+interface InputBindingEvidence {
+  action: string;
+  inputHash: string;
+  status: "pending";
+  verificationStatus: "not_run";
+}
+
 const digest = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value ?? null)).digest("hex");
+
+const boundInputHash = (value: unknown) => {
+  if (value === null || typeof value !== "object") return undefined;
+  const inputHash = (value as Partial<InputBindingEvidence>).inputHash;
+  return typeof inputHash === "string" ? inputHash : undefined;
+};
 
 const isVerifiedEvidence = (
   value: unknown,
   actionName: string,
   result: unknown,
+  inputHash: string,
 ): value is ActionEvidence<unknown> => {
   if (value === null || typeof value !== "object") return false;
   const evidence = value as Partial<ActionEvidence<unknown>>;
@@ -52,8 +66,7 @@ const isVerifiedEvidence = (
     typeof evidence.timestamp === "string" &&
     !Number.isNaN(Date.parse(evidence.timestamp)) &&
     evidence.status === "completed" &&
-    typeof evidence.inputHash === "string" &&
-    evidence.inputHash.length === 64 &&
+    evidence.inputHash === inputHash &&
     evidence.outputHash === digest(result) &&
     evidence.verificationStatus === "verified" &&
     evidence.proof !== undefined
@@ -71,6 +84,13 @@ export class ActionInProgressError extends Error {
   constructor() {
     super("Persistent action is still executing");
     this.name = "ActionInProgressError";
+  }
+}
+
+export class IdempotencyConflictError extends Error {
+  constructor() {
+    super("Idempotency key is already bound to another action payload");
+    this.name = "IdempotencyConflictError";
   }
 }
 
@@ -131,6 +151,7 @@ export async function runPersistentAction<T, E, I = undefined>(
   if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
     throw new Error("maxAttempts must be a positive integer");
   }
+  const inputHash = digest(options.initialInput);
   const [insertedTask] = await db
     .insert(agentTasks)
     .values({ idempotencyKey })
@@ -157,8 +178,30 @@ export async function runPersistentAction<T, E, I = undefined>(
       idempotencyKey,
       maxAttempts,
       correctionInput: options.initialInput ?? null,
+      evidence: {
+        action: actionName,
+        inputHash,
+        status: "pending",
+        verificationStatus: "not_run",
+      } satisfies InputBindingEvidence,
     })
     .onConflictDoNothing({ target: agentActions.idempotencyKey });
+
+  const [boundAction] = await db
+    .select({
+      name: agentActions.name,
+      evidence: agentActions.evidence,
+    })
+    .from(agentActions)
+    .where(eq(agentActions.idempotencyKey, idempotencyKey))
+    .limit(1);
+  if (
+    !boundAction ||
+    boundAction.name !== actionName ||
+    boundInputHash(boundAction.evidence) !== inputHash
+  ) {
+    throw new IdempotencyConflictError();
+  }
 
   const startedWaitingAt = Date.now();
 
@@ -175,7 +218,6 @@ export async function runPersistentAction<T, E, I = undefined>(
         leaseExpiresAt,
         error: null,
         result: null,
-        evidence: null,
         verificationStatus: "not_run",
         verificationError: null,
         humanDecisionConsumedAt: sql`CASE
@@ -246,7 +288,7 @@ export async function runPersistentAction<T, E, I = undefined>(
           action: actionName,
           timestamp: new Date().toISOString(),
           status: verification.valid ? "completed" : "failed",
-          inputHash: digest(input),
+          inputHash,
           outputHash: digest(result),
           verificationStatus: verification.valid ? "verified" : "failed",
           proof,
@@ -410,7 +452,7 @@ export async function runPersistentAction<T, E, I = undefined>(
       existing?.status === "completed" &&
       existing.verificationStatus === "verified" &&
       existing.result !== null &&
-      isVerifiedEvidence(existing.evidence, actionName, existing.result)
+      isVerifiedEvidence(existing.evidence, actionName, existing.result, inputHash)
     ) {
       return {
         taskId: task.id,

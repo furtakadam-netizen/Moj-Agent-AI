@@ -6,6 +6,7 @@ import { handleAgentMessage } from "../agent/service";
 import {
   ActionInProgressError,
   CorrectionRequiredError,
+  IdempotencyConflictError,
   runPersistentAction,
 } from "../runner/persistent-runner";
 import {
@@ -14,7 +15,11 @@ import {
 } from "../policy/policy-engine";
 import { agentMessageVerifier } from "../verification/agent-message-verifier";
 
-export { ActionInProgressError, CorrectionRequiredError };
+export {
+  ActionInProgressError,
+  CorrectionRequiredError,
+  IdempotencyConflictError,
+};
 
 export class PolicyBypassError extends Error {
   constructor() {

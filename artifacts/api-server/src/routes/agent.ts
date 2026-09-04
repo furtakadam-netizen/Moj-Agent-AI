@@ -8,6 +8,7 @@ import {
   ActionInProgressError,
   CorrectionRequiredError,
   executeAgentMessageAction,
+  IdempotencyConflictError,
   PolicyBypassError,
 } from "../modules/actions/action-gateway";
 import { evaluateActionPolicy } from "../modules/policy/policy-engine";
@@ -64,6 +65,12 @@ router.post("/agent/message", async (req, res) => {
   } catch (error) {
     if (error instanceof ActionInProgressError) {
       res.status(409).json({ error: "To wykonanie nadal trwa. Ponów za chwilę z tym samym kluczem." });
+      return;
+    }
+    if (error instanceof IdempotencyConflictError) {
+      res.status(409).json({
+        error: "Ten klucz ponowienia jest już przypisany do innej wiadomości.",
+      });
       return;
     }
     if (error instanceof PolicyBypassError) {
