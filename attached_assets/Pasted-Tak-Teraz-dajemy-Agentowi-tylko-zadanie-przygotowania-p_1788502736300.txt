@@ -1,0 +1,122 @@
+Tak. Teraz dajemy Agentowi tylko zadanie przygotowania planu naprawczego — bez zmiany kodu.
+
+🔗 Mój Agent AI — Replit⁠￼
+
+Wykonaj teraz wyłącznie ANALIZĘ I PLAN NAPRAWY po końcowym adversarial/invariant audicie.
+
+NIE ZMIENIAJ KODU.
+NIE TWÓRZ COMMITÓW.
+NIE IMPLEMENTUJ ŻADNYCH POPRAWEK.
+NIE DODAWAJ NOWYCH FUNKCJI.
+NIE PRZECHODŹ DO KOLEJNEGO ETAPU PRODUKTOWEGO.
+
+Twoim zadaniem jest przygotować precyzyjny plan naprawczy dla wykrytych problemów wysokiej wagi.
+
+Przeanalizuj repozytorium i dla KAŻDEJ z poniższych luk przedstaw:
+
+1. Severity
+2. Kategoria
+3. Dokładny mechanizm problemu w obecnym kodzie
+4. Minimalny exploit / scenariusz adversarial
+5. Dokładne pliki i funkcje, które trzeba będzie zmienić
+6. Minimalny zakres proponowanej zmiany
+7. Jakie istniejące invariants mogą zostać naruszone
+8. Jak zagwarantować, że istniejące zabezpieczenia pozostaną zachowane
+9. Jakie testy adversarial/regression trzeba będzie dodać
+10. Kryterium PASS po naprawie
+
+PROBLEMY DO PRZEANALIZOWANIA:
+
+A. POLICY COMPOSITIONAL BYPASS
+agent.message może pośrednio wywołać flights.search przez searchFlightOffers() bez osobnego Policy/Gateway enforcement.
+
+Cel naprawy:
+Każda zagnieżdżona Action/tool invocation musi przejść przez właściwą kontrolę Policy/Gateway.
+Nie może istnieć ścieżka, w której dozwolone agent.message automatycznie nadaje możliwość wykonania innej domyślnie zablokowanej Action.
+
+B. CANONICAL JSON / HASHING
+HMAC korzysta z canonical JSON, ale inputHash/outputHash i część binding/replay korzystają z JSON.stringify.
+
+Cel naprawy:
+Jedna kanoniczna serializacja musi być używana konsekwentnie dla wszystkich digestów, bindingów i replay.
+Semantycznie identyczny JSON z inną kolejnością kluczy nie może powodować konfliktu.
+JSONB PostgreSQL nie może powodować fałszywego failure podczas restart/replay.
+
+C. MEMORY CONTEXT RETENTION
+MemoryContext trafia do correctionInput i jest trwale przechowywany w PostgreSQL.
+
+Cel naprawy:
+Oddzielić dane chwilowo potrzebne executorowi od trwałego evidence.
+Nie przechowywać prywatnego MemoryContext po zakończeniu Action, chyba że istnieje jawna, uzasadniona polityka retencji.
+
+D. AUTHENTICATION / OWNERSHIP / IDEMPOTENCY ISOLATION
+Publiczne API nie ma obecnie właściwej tożsamości użytkownika, ownership Action, rate limitów ani izolacji idempotency key.
+
+Cel naprawy:
+Zaprojektować minimalny model, w którym Action i idempotency są przypisane do właściwego użytkownika/owner scope.
+Uwzględnij ochronę przed replay cudzej Action oraz kosztowym abuse.
+
+UWAGA:
+Na tym etapie NIE IMPLEMENTUJ tego problemu. Przygotuj wyłącznie projekt rozwiązania.
+
+E. INTEGRITY OF AUTHORIZATION-CONTROLLING STATE
+HMAC nie obejmuje całego stanu, który wpływa na retry/correction/Human Gateway.
+
+Przeanalizuj dokładnie:
+
+* correctionInput
+* correctionStrategy
+* correctionHistory
+* humanDecision
+* humanDecisionExpiresAt
+* humanDecisionConsumedAt
+* maxAttempts
+* status/state używany przez claim/retry
+
+Cel naprawy:
+Nieautoryzowana zmiana stanu w PostgreSQL nie może doprowadzić do wykonania operacji, której aplikacja wcześniej nie autoryzowała.
+
+Nie wdrażaj jeszcze rozwiązania. Zaprojektuj minimalny mechanizm zachowujący istniejące lease/fencing, Human Gateway, idempotency i Evidence invariants.
+
+F. EVIDENCE TRUST BOUNDARY
+Opisz osobno, czego obecny HMAC NIE może zagwarantować:
+
+* usunięcia rekordu,
+* rollbacku,
+* zastąpienia całego stanu,
+* kompromitacji procesu,
+* kompromitacji SESSION_SECRET.
+
+Nie proponuj teraz KMS/HSM/WORM ani zewnętrznej infrastruktury jako implementacji. Możesz jedynie wskazać to jako przyszłą granicę architektoniczną.
+
+G. KEY ROTATION
+Przygotuj osobny minimalny projekt rotacji Evidence:
+
+* key ID/version,
+* poprzednie klucze,
+* migracja,
+* zachowanie replay,
+* fail-closed.
+
+Nie implementuj.
+
+DODATKOWE WYMAGANIA:
+
+* Nie ufaj wyłącznie obecnym 49/49 testom.
+* Wskaż dokładnie, których ścieżek obecne testy NIE pokrywają.
+* Nie usuwaj żadnego istniejącego invariantu tylko po to, żeby test przeszedł.
+* Nie zmieniaj architektury szerzej niż jest to konieczne.
+* Priorytetem jest minimalna bezpieczna poprawka.
+* Nie wykonuj żadnych zmian w repozytorium.
+
+Na końcu przygotuj tabelę:
+
+PROBLEM | SEVERITY | ZAKRES ZMIANY | RYZYKO REGRESJI | NOWE TESTY | KRYTERIUM PASS
+
+Następnie przedstaw proponowaną KOLEJNOŚĆ IMPLEMENTACJI od najważniejszej do najmniej ważnej.
+
+Zakończ jednoznaczną odpowiedzią:
+
+„PLAN GOTOWY — KOD NIE ZOSTAŁ ZMIENIONY”
+
+Nie implementuj niczego w tej turze.
