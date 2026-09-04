@@ -1,0 +1,185 @@
+Wykonaj teraz KOŃCOWY, CAŁOŚCIOWY ADVERSARIAL / INVARIANT AUDIT projektu „Mój Agent AI”.
+
+Nie implementuj nowych funkcji na początku. Najpierw przeprowadź analizę całego aktualnego systemu po zakończeniu problemów nr 1–4.
+
+AKTUALNY STAN:
+
+* idempotency key ↔ payload: zabezpieczone;
+* lease/fencing/recovery: zabezpieczone;
+* Human Gateway first-write race: zabezpieczony;
+* Evidence integrity: HMAC-SHA-256;
+* 49/49 testów PASS;
+* pełny typecheck PASS;
+* API/frontend/sandbox działają.
+
+AUDYT MA OBJĄĆ CAŁĄ ŚCIEŻKĘ:
+
+request
+→ Policy
+→ Action Gateway
+→ Action persistence
+→ idempotency
+→ runner
+→ lease
+→ execution
+→ external effect
+→ evidence
+→ verification
+→ Human Gateway
+→ replay
+→ correction/retry
+→ final state.
+
+SZUKAJ W SZCZEGÓLNOŚCI INTERAKCJI POMIĘDZY ZABEZPIECZENIAMI.
+
+Sprawdź adversarialnie co najmniej:
+
+1. BYPASS POLICY
+
+* każdy publiczny endpoint;
+* każda ścieżka wykonania Action;
+* nieznane akcje;
+* bezpośrednie wywołanie executorów;
+* podrobione granty.
+
+2. IDEMPOTENCY
+
+* ten sam key + ten sam payload;
+* ten sam key + inny payload;
+* różna kolejność kluczy JSON;
+* równoległe pierwsze requesty;
+* restart procesu;
+* retry;
+* correction;
+* replay po zmianach stanu.
+
+3. LEASE / FENCING
+
+* worker A/B;
+* lease expiry;
+* renewal po expiry;
+* finalizacja po expiry;
+* takeover;
+* ostatnia próba;
+* maxAttempts;
+* crash w każdym punkcie między efektem a zapisem wyniku.
+
+4. EXTERNAL EFFECTS
+
+* executor abort;
+* executor wykonany, ale wynik utracony;
+* ponowienie po crashu;
+* idempotent downstream;
+* non-idempotent downstream;
+* sprawdź, czy system przypadkiem nie deklaruje exactly-once tam, gdzie nie może.
+
+5. HUMAN GATEWAY
+
+* równoległe pierwsze decyzje;
+* identyczne requesty;
+* różne Action;
+* różne scope;
+* APPROVE_ONCE;
+* TTL;
+* replay;
+* forged grant;
+* ponowne przypisanie klucza.
+
+6. EVIDENCE / VERIFICATION
+
+* zmiana result;
+* outputHash;
+* proof;
+* verificationStatus;
+* Action/Task identity;
+* attempt;
+* idempotencyKey;
+* recovery policy;
+* HMAC;
+* brak sekretu;
+* restart;
+* rollback;
+* deletion;
+* fabricated initial state.
+
+7. DATABASE / TRANSACTIONS
+
+* wszystkie race conditions;
+* READ COMMITTED assumptions;
+* unique constraints;
+* atomicity;
+* częściowe transakcje;
+* crash przed/po commit;
+* crash między external effect i commit.
+
+8. STATE MACHINE
+    Spróbuj znaleźć każdą możliwość przejścia:
+
+* pending → executing;
+* executing → completed;
+* executing → failed;
+* completed → executing;
+* failed → executing;
+* verified → unverified;
+* approved → revoked;
+* correction/retry;
+    która nie powinna być możliwa.
+
+9. REPLAY / RECOVERY
+    Sprawdź, czy każdy replay wymaga:
+
+* poprawnego identity binding;
+* poprawnego payload binding;
+* poprawnego HMAC;
+* poprawnego statusu;
+* poprawnego verification;
+* właściwego Action/Task;
+* właściwej próby;
+* nieprzeterminowanej decyzji, jeśli jest wymagana.
+
+10. CRYPTO / TRUST BOUNDARY
+    Zweryfikuj, czy HMAC rzeczywiście obejmuje wszystkie pola, których zmiana mogłaby zmienić znaczenie dowodu.
+    Nie twórz pozornej ochrony przed:
+
+* PostgreSQL adminem;
+* kompromitacją procesu;
+* kompromitacją SESSION_SECRET.
+
+WYMAGANIE KLUCZOWE:
+
+Jeżeli znajdziesz nową lukę:
+
+* najpierw opisz ją;
+* pokaż minimalny exploit/scenariusz;
+* określ jej severity;
+* określ, czy jest publicznym bypass’em, błędem integralności, race condition, DoS czy problemem trust boundary;
+* NIE NAPRAWIAJ jej automatycznie.
+
+Najpierw przedstaw listę wszystkich nowych ustaleń.
+
+Jeżeli NIE znajdziesz istotnych nowych luk, napisz to jednoznacznie.
+
+Dopiero po zakończeniu audytu uruchom:
+
+* pełny suite testów;
+* pełny typecheck workspace;
+* wszystkie testy adversarial/regression;
+* niezależny review, jeśli dostępny.
+
+Nie dodawaj KMS, HSM, WORM ledger ani zewnętrznej infrastruktury. To zostawiamy jako osobny etap architektoniczny.
+
+Nie zmieniaj kodu tylko po to, żeby zwiększyć liczbę testów lub „upiększyć” wynik.
+
+Na końcu przedstaw raport:
+
+A. Znalezione nowe problemy
+B. Problemy już rozwiązane
+C. Potwierdzone invariants
+D. Granice gwarancji
+E. Trust boundaries
+F. Wyniki testów
+G. Typecheck
+H. Pozostałe ryzyka
+I. Rekomendacja, czy obecny fundament jest gotowy do przejścia do następnego etapu projektu.
+
+Jeżeli audyt ujawni problem krytyczny, zatrzymaj się na analizie i NIE przechodź do implementacji kolejnego etapu.
