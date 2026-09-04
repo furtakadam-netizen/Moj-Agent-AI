@@ -1,0 +1,85 @@
+WERYFIKACJA — CZY DECISION LOOP JEST NAPRAWDĘ MODEL-DRIVEN?
+
+Nie zmieniaj teraz architektury i nie dodawaj nowych funkcji.
+
+Poprzedni etap uznaj za zakończony.
+
+Chcę teraz sprawdzić jedną kluczową rzecz przed rozpoczęciem kolejnego etapu.
+
+PYTANIE
+
+Czy obecny system rzeczywiście pozwala MODELowi samodzielnie wybierać kolejne narzędzia na podstawie celu użytkownika i wyników poprzednich działań?
+
+Nie chodzi o to, czy istnieje Tool Registry ani czy test nazywa się „dynamiczny”.
+
+Chodzi o rzeczywiste zachowanie runtime.
+
+SPRAWDŹ
+
+Przeanalizuj kod Decision Loop i pokaż konkretnie:
+
+1. Gdzie model otrzymuje informację o dostępnych narzędziach?
+2. W jakim miejscu model wybiera:
+    * tool_call,
+    * final,
+    * human_required?
+3. Czy model może wybrać hotels.search bez wcześniejszego wykonania flights.search?
+4. Czy model może zdecydować, że transport.search nie jest potrzebny?
+5. Czy po otrzymaniu wyniku narzędzia model otrzymuje ten wynik i może na jego podstawie zmienić kolejną decyzję?
+6. Czy kolejność:
+    flights → hotels → transport → final
+    jest gdziekolwiek hardcoded?
+7. Co dokładnie robi fallback, gdy provider modelowy nie jest dostępny?
+8. Czy fallback jest używany tylko jako awaryjny mechanizm, czy może sterować również normalnym wykonaniem?
+9. Pokaż jeden rzeczywisty przykład decyzji modelu zapisanej w agent_plan_decisions.
+10. Pokaż, jakie dane wejściowe model otrzymał przed tą decyzją.
+
+NAJWAŻNIEJSZY TEST
+
+Uruchom co najmniej trzy różne cele użytkownika, np.:
+
+A
+„Znajdź mi hotel w Barcelonie na 3 noce.”
+
+Oczekuję, że model nie będzie bez powodu uruchamiał lotów i transportu.
+
+B
+„Znajdź najlepszy lot do Barcelony.”
+
+Oczekuję tylko narzędzi potrzebnych do tego celu.
+
+C
+„Zaplanuj mi kompletny wyjazd do Barcelony dla 2 osób.”
+
+Tutaj model może zdecydować się na wiele narzędzi.
+
+Nie narzucaj kolejności.
+
+WAŻNE
+
+Nie poprawiaj teraz kodu tylko po to, żeby test przechodził.
+
+Jeżeli okaże się, że obecny system jest częściowo hardcoded albo fallback wykonuje przygotowany scenariusz, napisz to wprost.
+
+To nie jest błąd, który trzeba teraz ukrywać.
+
+Chcę ustalić dokładny stan systemu przed następnym etapem.
+
+RAPORT
+
+Odpowiedz:
+
+* MODEL-DRIVEN: TAK/NIE/CZĘŚCIOWO
+* gdzie dokładnie model podejmuje decyzję;
+* jakie narzędzia widzi;
+* czy może zmieniać kolejność;
+* czy może pominąć narzędzie;
+* czy reaguje na wyniki poprzednich narzędzi;
+* co robi fallback;
+* które elementy są hardcoded;
+* wyniki 3 testów;
+* jeden najlepszy następny krok.
+
+Nie wykonuj teraz dużej przebudowy.
+
+Najważniejsze jest ustalenie prawdy o obecnym runtime.
