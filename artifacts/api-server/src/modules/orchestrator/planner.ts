@@ -26,6 +26,18 @@ export interface PlanDraft {
   steps: PlanStepDraft[];
 }
 
+export function isWebResearchRequest(request: string): boolean {
+  const asksToResearch =
+    /\b(znajd\w*|znalezien\w*|wyszuk\w*|sprawdz\w*|porówn\w*|research|find|search|compare|look up)\b/i.test(
+      request,
+    );
+  const needsCurrentSources =
+    /\b(aktual\w*|obecn\w*|teraz|dzisiaj|online|internet\w*|cen\w*|dostęp\w*|ofert\w*|źródł\w*|produkt\w*|model\w*|research|current|today|now|latest|price\w*|availab\w*|source\w*)\b/i.test(
+      request,
+    );
+  return asksToResearch && needsCurrentSources;
+}
+
 export function createPlanDraft(
   originalRequest: string,
   _memory: MemoryContext,
@@ -40,6 +52,35 @@ export function createPlanDraft(
           stepType: "tool",
           toolName: "flights.search",
           input: { kind: "literal", value: flightQuery },
+          dependencies: [],
+        },
+        {
+          sequence: 2,
+          stepType: "synthesis",
+          toolName: "final.synthesis",
+          input: {
+            request: { kind: "user_request" },
+            memory: { kind: "memory_context" },
+            results: [{ kind: "step_result", sequence: 1 }],
+          },
+          dependencies: [1],
+        },
+      ],
+    };
+  }
+
+  if (isWebResearchRequest(originalRequest)) {
+    return {
+      version: 1,
+      steps: [
+        {
+          sequence: 1,
+          stepType: "tool",
+          toolName: "web.search",
+          input: {
+            kind: "literal",
+            value: { query: originalRequest, maxResults: 8 },
+          },
           dependencies: [],
         },
         {

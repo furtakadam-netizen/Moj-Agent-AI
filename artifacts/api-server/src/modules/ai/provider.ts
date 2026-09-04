@@ -4,6 +4,7 @@ import type {
 } from "@workspace/api-zod";
 import { parseTripRequest } from "../travel/parser";
 import { listRegisteredTools } from "../tools/tool-registry";
+import { isWebResearchRequest } from "../orchestrator/planner";
 
 export type ModelDecision =
   | {
@@ -285,6 +286,49 @@ const deterministicDecision = (
     /\b(transport|transfer|taxi|taksówk|autobus|metro|dotarcia|lotnisk)\b/i.test(
       context.originalRequest,
     );
+  const webSearchStep = context.stepResults.find(
+    (step) => step.toolName === "web.search",
+  );
+  const webFetchStep = context.stepResults.find(
+    (step) => step.toolName === "web.fetch",
+  );
+  if (isWebResearchRequest(context.originalRequest) && !webSearchStep) {
+    return {
+      decision: "tool_call",
+      tool: "web.search",
+      input: { query: context.originalRequest, maxResults: 8 },
+      reason: "Aktualne informacje, ceny i źródła wymagają wyszukania w internecie.",
+      next: "continue",
+    };
+  }
+  if (
+    isWebResearchRequest(context.originalRequest) &&
+    webSearchStep &&
+    !webFetchStep
+  ) {
+    const searchResult =
+      webSearchStep.result && typeof webSearchStep.result === "object"
+        ? (webSearchStep.result as Record<string, unknown>)
+        : {};
+    const results = Array.isArray(searchResult.results)
+      ? searchResult.results.filter(
+          (item): item is Record<string, unknown> =>
+            Boolean(item) && typeof item === "object",
+        )
+      : [];
+    const source = results.find(
+      (item) => typeof item.url === "string" && item.url.startsWith("http"),
+    );
+    if (source && typeof source.url === "string") {
+      return {
+        decision: "tool_call",
+        tool: "web.fetch",
+        input: { url: source.url },
+        reason: "Pobieram konkretne źródło, aby zweryfikować aktualne szczegóły.",
+        next: "continue",
+      };
+    }
+  }
   if (trip && !completedTools.has("flights.search")) {
     return {
       decision: "tool_call",
@@ -559,6 +603,12 @@ function fallbackSynthesis(context: TaskSynthesisContext): string {
   const transportStep = context.stepResults.find(
     (step) => step.toolName === "transport.search",
   );
+  const webSearchStep = context.stepResults.find(
+    (step) => step.toolName === "web.search",
+  );
+  const webFetchStep = context.stepResults.find(
+    (step) => step.toolName === "web.fetch",
+  );
   const readRecord = (step: typeof flightStep) =>
     step?.result && typeof step.result === "object"
       ? (step.result as Record<string, unknown>)
@@ -566,6 +616,8 @@ function fallbackSynthesis(context: TaskSynthesisContext): string {
   const flightResult = readRecord(flightStep);
   const hotelResult = readRecord(hotelStep);
   const transportResult = readRecord(transportStep);
+  const webSearchResult = readRecord(webSearchStep);
+  const webFetchResult = readRecord(webFetchStep);
   const flightOffers = Array.isArray(flightResult?.offers)
     ? flightResult.offers.filter(
         (item): item is Record<string, unknown> =>
@@ -624,6 +676,24 @@ function fallbackSynthesis(context: TaskSynthesisContext): string {
   if (cheapestTransport) {
     lines.push(
       `Transport: ${String(cheapestTransport.mode ?? "wybrana opcja")} za ${String(cheapestTransport.price ?? "—")} ${String(cheapestTransport.currency ?? "EUR")}.`,
+    );
+  }
+  const webResults = Array.isArray(webSearchResult?.results)
+    ? webSearchResult.results.filter(
+        (item): item is Record<string, unknown> =>
+          Boolean(item) && typeof item === "object",
+      )
+    : [];
+  if (webResults.length > 0) {
+    const sources = webResults
+      .slice(0, 3)
+      .map((item) => `${String(item.title ?? "Źródło")} — ${String(item.url ?? "")}`)
+      .join("; ");
+    lines.push(`Znalazłem ${webResults.length} wyników internetowych. Źródła: ${sources}.`);
+  }
+  if (webFetchResult?.url || webFetchResult?.title) {
+    lines.push(
+      `Zweryfikowane źródło: ${String(webFetchResult.title ?? webFetchResult.url ?? "strona internetowa")}.`,
     );
   }
   const rangeLine = (
@@ -712,6 +782,8 @@ export async function generateTaskSynthesis(
     "transport.search": "Wyszukiwanie transportu",
     "local.echo": "Lokalne urządzenie — echo",
     "local.system_info": "Lokalne urządzenie — informacje systemowe",
+    "web.search": "Wyszukiwanie internetowe",
+    "web.fetch": "Odczyt źródła internetowego",
   };
   const toolResults: AgentMessageResponse["toolResults"] = context.stepResults
     .filter((step) => toolLabels[step.toolName])
@@ -735,11 +807,11 @@ export async function generateTaskSynthesis(
         data,
       };
     });
-  const hasTravelResult = toolResults.length > 0;
+  const hasToolResult = toolResults.length > 0;
 
   return {
     reply: reply ?? fallbackSynthesis(context),
-    intent: hasTravelResult ? "travel_search" : "general",
+    intent: "general",
     toolResults,
     memoryUsed:
       context.memory.recentMessages.length +
