@@ -1,0 +1,69 @@
+Kontynuuj dokładnie tę rozpoczętą minimalną zmianę.
+
+Nie rozszerzaj zakresu.
+
+Nie wykonuj requestu do OpenAI.
+
+Nie rozpoczynaj żadnego kolejnego etapu projektu.
+
+Sprawdź i wdroż wyłącznie poprawną obsługę trwałego błędu:
+
+type: insufficient_quota
+code: credit_balance_exhausted
+
+Docelowe zachowanie ma być następujące:
+
+* błąd jest rozpoznawany jako trwały;
+* fallback dla decyzji modelowej zostaje zatrzymany;
+* żadne narzędzie nie jest uruchamiane jako pozorny postęp po tym błędzie;
+* błąd trafia do istniejącego failureInfo;
+* failureInfo zawiera bezpieczne informacje providera, w tym requestId;
+* plan/task kończy się jako FAILED;
+* credit_balance_exhausted nie uruchamia retry;
+* ogólne retry Persistent Runnera dla innych błędów pozostaje bez zmian;
+* source: "fallback" nadal istnieje w przypadkach, w których fallback jest faktycznie dopuszczony;
+* source: "model" nigdy nie może pojawić się, jeśli model nie odpowiedział poprawnie.
+
+Nie twórz nowego równoległego mechanizmu błędów, jeśli można wykorzystać istniejące failureInfo.
+
+Nie przebudowuj Orchestratora, Runnera, Policy Engine, Action Gateway, Evidence ani Human Gateway szerzej niż wymaga tego ta poprawka.
+
+Po wdrożeniu wykonaj minimalną weryfikację bez płatnego requestu OpenAI.
+
+Sprawdź przynajmniej:
+
+* zachowanie credit_balance_exhausted;
+* zatrzymanie fallbacku;
+* brak wykonania narzędzia po tym błędzie;
+* zapis failureInfo;
+* brak retry dla tego błędu;
+* brak regresji w retry innych klas błędów;
+* backend typecheck;
+* git diff --check.
+
+Po zakończeniu odpowiedz mi wyłącznie raportem:
+
+1. jakie pliki zmieniłeś;
+2. gdzie rozpoznawany jest credit_balance_exhausted;
+3. gdzie zapisujesz failureInfo;
+4. czy fallback jest zatrzymany — TAK/NIE;
+5. czy po tym błędzie może uruchomić się narzędzie — TAK/NIE;
+6. czy ten błąd uruchamia retry — TAK/NIE;
+7. czy retry innych błędów pozostało niezmienione — TAK/NIE;
+8. wynik minimalnych testów/typecheck;
+9. czy potrzebujesz ode mnie działania człowieka.
+
+Jeżeli potrzebujesz działania człowieka, użyj dokładnie formatu:
+
+HUMAN ACTION REQUIRED
+
+Co mam zrobić:
+[…]
+
+Dlaczego:
+[…]
+
+Co mam Ci zwrócić:
+[…]
+
+Nie przechodź dalej bez tego raportu.

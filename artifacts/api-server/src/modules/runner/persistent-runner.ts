@@ -273,6 +273,13 @@ interface RunnerOptions<I, E> {
   expiredLeasePolicy?: "abort" | "idempotent-takeover";
 }
 
+const isNonRetryableError = (
+  error: unknown,
+): error is { retryable: false } =>
+  Boolean(error) &&
+  typeof error === "object" &&
+  (error as { retryable?: unknown }).retryable === false;
+
 export async function runPersistentAction<T, E, I = undefined>(
   idempotencyKey: string,
   actionName: string,
@@ -629,11 +636,13 @@ export async function runPersistentAction<T, E, I = undefined>(
         }
       } catch (error) {
         if (error instanceof CorrectionRequiredError) throw error;
+        const nonRetryable = isNonRetryableError(error);
         const [failed] = await db
           .update(agentActions)
           .set({
             status: "failed",
             error: error instanceof Error ? error.message : "Unknown execution error",
+            ...(nonRetryable ? { correctionStrategy: "ABORT" } : {}),
             evidence,
             verificationStatus: executionFinished ? "failed" : "not_run",
             verificationError:

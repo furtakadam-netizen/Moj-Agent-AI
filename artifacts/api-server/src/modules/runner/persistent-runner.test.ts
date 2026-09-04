@@ -208,6 +208,40 @@ test("executes once and replays the persisted result", async () => {
   assert.equal(action?.verificationStatus, "verified");
 });
 
+test("non-retryable execution errors are terminal while other retry behavior remains available", async () => {
+  const key = `non-retryable-${randomUUID()}`;
+  keys.push(key);
+  let executions = 0;
+  await assert.rejects(
+    runPersistentAction(
+      key,
+      "test.non-retryable",
+      async () => {
+        executions += 1;
+        const error = new Error("Permanent provider configuration error") as Error & {
+          retryable: boolean;
+        };
+        error.retryable = false;
+        throw error;
+      },
+      verifier,
+      { maxAttempts: 3 },
+    ),
+    (error: unknown) =>
+      error instanceof CorrectionRequiredError &&
+      error.strategy === "ABORT" &&
+      error.message === "Permanent provider configuration error",
+  );
+  assert.equal(executions, 1);
+  const [action] = await db
+    .select()
+    .from(agentActions)
+    .where(eq(agentActions.idempotencyKey, key));
+  assert.ok(action);
+  assert.equal(action.attempts, 1);
+  assert.equal(action.correctionStrategy, "ABORT");
+});
+
 test("replays when the idempotency key and payload are identical", async () => {
   const key = `test-${randomUUID()}`;
   keys.push(key);

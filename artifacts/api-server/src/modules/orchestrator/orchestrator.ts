@@ -43,6 +43,7 @@ import type {
   ModelDecision,
   ModelDecisionContext,
 } from "../ai/provider";
+import { getOpenAIProviderErrorMetadata } from "../ai/provider";
 
 const OWNER_SCOPE = "anonymous";
 
@@ -363,9 +364,11 @@ async function persistStepFailure(
   error: unknown,
   waitingHuman: boolean,
   actionKey = `plan:${planId}:step:${step.id}`,
+  decisionSequence?: number,
 ): Promise<void> {
   const message = error instanceof Error ? error.message : "Unknown step failure";
   const actionId = await currentActionId(actionKey);
+  const provider = getOpenAIProviderErrorMetadata(error);
   await updateStep(step.id, {
     status: waitingHuman
       ? PLAN_STEP_STATUS.WAITING_HUMAN
@@ -376,11 +379,14 @@ async function persistStepFailure(
   await updatePlan(planId, {
     status: waitingHuman ? PLAN_STATUS.WAITING_HUMAN : PLAN_STATUS.FAILED,
     failureInfo: {
+      planId,
       stepId: step.id,
       sequence: step.sequence,
+      ...(decisionSequence === undefined ? {} : { decisionSequence }),
       toolName: step.toolName,
       message,
       correction: error instanceof CorrectionRequiredError ? error.strategy : null,
+      ...(provider ? { provider } : {}),
     },
   });
 }
@@ -677,6 +683,7 @@ export async function runTaskPlan(
           error,
           error.strategy === "REQUEST_HUMAN",
           `plan:${plan.id}:human:${next.id}:${decisionSequence}`,
+          decisionSequence,
         );
         return getTaskSnapshot(planId);
       }
@@ -686,7 +693,7 @@ export async function runTaskPlan(
       ) {
         throw error;
       }
-      await persistStepFailure(planId, next, error, false);
+      await persistStepFailure(planId, next, error, false, undefined, decisionSequence);
       return getTaskSnapshot(planId);
     }
   }

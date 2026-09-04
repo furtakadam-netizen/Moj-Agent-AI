@@ -47,6 +47,114 @@ export interface GeneratedModelDecision {
   source: "model" | "fallback";
 }
 
+export interface OpenAIProviderErrorMetadata {
+  status: number;
+  providerCode?: string;
+  providerType?: string;
+  providerMessage?: string;
+  requestId?: string;
+  retryAfter?: string;
+  retryable: boolean;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === "object" && !Array.isArray(value);
+
+const boundedText = (value: unknown, maxLength: number): string | undefined => {
+  if (typeof value !== "string") return undefined;
+  const text = value.trim();
+  return text.length > 0 ? text.slice(0, maxLength) : undefined;
+};
+
+const isPermanentQuotaError = (
+  providerType?: string,
+  providerCode?: string,
+): boolean =>
+  providerType === "insufficient_quota" ||
+  providerCode === "credit_balance_exhausted";
+
+export class OpenAIProviderError extends Error {
+  readonly status: number;
+  readonly providerCode?: string;
+  readonly providerType?: string;
+  readonly providerMessage?: string;
+  readonly requestId?: string;
+  readonly retryAfter?: string;
+  readonly retryable: boolean;
+
+  constructor(metadata: OpenAIProviderErrorMetadata) {
+    super(
+      `OpenAI request failed with ${metadata.status}${
+        metadata.providerCode ? ` (${metadata.providerCode})` : ""
+      }`,
+    );
+    this.name = "OpenAIProviderError";
+    this.status = metadata.status;
+    this.providerCode = metadata.providerCode;
+    this.providerType = metadata.providerType;
+    this.providerMessage = metadata.providerMessage;
+    this.requestId = metadata.requestId;
+    this.retryAfter = metadata.retryAfter;
+    this.retryable = metadata.retryable;
+  }
+}
+
+export function getOpenAIProviderErrorMetadata(
+  error: unknown,
+): OpenAIProviderErrorMetadata | null {
+  return error instanceof OpenAIProviderError
+    ? {
+        status: error.status,
+        providerCode: error.providerCode,
+        providerType: error.providerType,
+        providerMessage: error.providerMessage,
+        requestId: error.requestId,
+        retryAfter: error.retryAfter,
+        retryable: error.retryable,
+      }
+    : null;
+}
+
+async function createOpenAIProviderError(
+  response: Response,
+): Promise<OpenAIProviderError> {
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    payload = undefined;
+  }
+  const providerPayload = isRecord(payload) && isRecord(payload.error)
+    ? payload.error
+    : {};
+  const providerType = boundedText(providerPayload.type, 120);
+  const providerCode = boundedText(providerPayload.code, 120);
+  return new OpenAIProviderError({
+    status: response.status,
+    providerCode,
+    providerType,
+    providerMessage: boundedText(providerPayload.message, 500),
+    requestId:
+      boundedText(response.headers.get("x-request-id"), 256) ??
+      boundedText(response.headers.get("request-id"), 256),
+    retryAfter: boundedText(response.headers.get("retry-after"), 120),
+    retryable: !isPermanentQuotaError(providerType, providerCode),
+  });
+}
+
+const formatProviderDiagnostic = (
+  error: OpenAIProviderErrorMetadata,
+): string =>
+  [
+    `provider HTTP ${error.status}`,
+    error.providerType ? `type=${error.providerType}` : null,
+    error.providerCode ? `code=${error.providerCode}` : null,
+    error.requestId ? `requestId=${error.requestId}` : null,
+    error.retryAfter ? `retryAfter=${error.retryAfter}` : null,
+  ]
+    .filter((part): part is string => part !== null)
+    .join(" ");
+
 export class ModelDecisionValidationError extends Error {
   constructor(message: string) {
     super(message);
@@ -328,7 +436,12 @@ export async function generateModelDecision(
     );
   }
   if (!response.ok) {
-    return fallbackDecision(context, `provider zwrócił HTTP ${response.status}`);
+    const providerError = await createOpenAIProviderError(response);
+    if (!providerError.retryable) throw providerError;
+    return fallbackDecision(
+      context,
+      formatProviderDiagnostic(getOpenAIProviderErrorMetadata(providerError)!),
+    );
   }
   try {
     const payload = (await response.json()) as {
@@ -382,7 +495,7 @@ export async function generateGeneralReply(
       }),
     },
   );
-  if (!response.ok) throw new Error(`OpenAI request failed with ${response.status}`);
+  if (!response.ok) throw await createOpenAIProviderError(response);
   const payload = (await response.json()) as {
     choices?: Array<{ message?: { content?: string } }>;
   };
@@ -553,7 +666,7 @@ export async function generateTaskSynthesis(
         }),
       },
     );
-    if (!response.ok) throw new Error(`OpenAI request failed with ${response.status}`);
+    if (!response.ok) throw await createOpenAIProviderError(response);
     const payload = (await response.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
     };

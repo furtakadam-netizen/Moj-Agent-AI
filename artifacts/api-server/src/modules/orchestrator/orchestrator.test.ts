@@ -644,3 +644,80 @@ test("fallback executes a complete multi-stage trip workflow and labels demo dat
     actionKeys.push(`plan:${result.planId}:step:${step.id}`);
   }
 });
+
+test("credit exhaustion fails before fallback or tool execution and persists provider metadata", async () => {
+  const key = `orchestrator-quota-${randomUUID()}`;
+  planKeys.push(key);
+  const originalFetch = globalThis.fetch;
+  const originalApiKey = process.env.OPENAI_API_KEY;
+  const originalIntegrationKey = process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+  let fetchCalls = 0;
+  process.env.OPENAI_API_KEY = "test-key";
+  delete process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+  globalThis.fetch = async () => {
+    fetchCalls += 1;
+    return new Response(
+      JSON.stringify({
+        error: {
+          type: "insufficient_quota",
+          code: "credit_balance_exhausted",
+          message: "You have no credits remaining.",
+        },
+      }),
+      {
+        status: 429,
+        headers: {
+          "content-type": "application/json",
+          "x-request-id": "req-test-quota",
+          "retry-after": "60",
+        },
+      },
+    );
+  };
+
+  try {
+    const result = await createTaskPlan({
+      message:
+        "Znajdź mi najlepszy lot z Warszawy do Barcelony 18 września 2026 dla 2 osób.",
+      memory,
+      idempotencyKey: key,
+    });
+    assert.equal(result.status, "FAILED");
+    assert.equal(fetchCalls, 1);
+    assert.equal(result.steps[0]?.status, "FAILED");
+    assert.equal(result.steps[0]?.result, null);
+    assert.deepEqual(result.failureInfo, {
+      planId: result.planId,
+      stepId: result.steps[0]?.id,
+      sequence: 1,
+      decisionSequence: 1,
+      toolName: "flights.search",
+      message: "OpenAI request failed with 429 (credit_balance_exhausted)",
+      correction: null,
+      provider: {
+        status: 429,
+        providerCode: "credit_balance_exhausted",
+        providerType: "insufficient_quota",
+        providerMessage: "You have no credits remaining.",
+        requestId: "req-test-quota",
+        retryAfter: "60",
+        retryable: false,
+      },
+    });
+    const decisions = await db
+      .select()
+      .from(agentPlanDecisions)
+      .where(eq(agentPlanDecisions.planId, result.planId));
+    assert.equal(decisions.length, 0);
+    actionKeys.push(`plan:${result.planId}:decision:1`);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalApiKey === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = originalApiKey;
+    if (originalIntegrationKey === undefined) {
+      delete process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+    } else {
+      process.env.AI_INTEGRATIONS_OPENAI_API_KEY = originalIntegrationKey;
+    }
+  }
+});
