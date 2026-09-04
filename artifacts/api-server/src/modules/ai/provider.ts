@@ -520,7 +520,15 @@ export async function generateModelDecision(
   }
   if (!response.ok) {
     const providerError = await createOpenAIProviderError(response);
-    if (!providerError.retryable) throw providerError;
+    if (
+      !providerError.retryable &&
+      !isPermanentQuotaError(
+        providerError.providerType,
+        providerError.providerCode,
+      )
+    ) {
+      throw providerError;
+    }
     return fallbackDecision(
       context,
       formatProviderDiagnostic(getOpenAIProviderErrorMetadata(providerError)!),
