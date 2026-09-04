@@ -1,0 +1,116 @@
+Napraw konkretną lukę ujawnioną przez realny test naszego agenta.
+
+Nie wykonuj szerokiego audytu projektu.
+
+Użytkownik zlecił agentowi zadanie polegające na znalezieniu w internecie najlepszego telefonu Samsung dla samego agenta, porównaniu modeli, aktualnej dostępności, cen w Polsce/Holandii/UE i podaniu źródeł.
+
+Agent utworzył jednak:
+
+PLAN / FAILED
+1/1
+
+1. synteza
+
+Nie utworzył żadnego kroku web.search ani web.fetch.
+
+CEL
+
+Agent musi sam rozpoznawać, że zadania wymagające:
+
+* znalezienia aktualnych informacji;
+* wyszukania produktu;
+* porównania ofert;
+* sprawdzenia ceny;
+* sprawdzenia dostępności;
+* researchu internetowego;
+* znalezienia źródeł;
+
+wymagają użycia istniejących narzędzi:
+
+web.search
+web.fetch
+
+Nie twórz specjalnej logiki wyłącznie dla Samsunga lub telefonów.
+
+Rozwiązanie ma być ogólne.
+
+OCZEKIWANY PRZEPŁYW
+
+Dla zadania podobnego do:
+
+„Znajdź dla siebie najlepszy telefon Samsung dostępny obecnie w Europie, porównaj modele, ceny i dostępność oraz podaj źródła.”
+
+agent powinien być zdolny wykonać:
+
+USER GOAL
+→ PLAN
+→ web.search
+→ RESULT
+→ web.fetch, jeśli potrzebne
+→ RESULT
+→ kolejna decyzja
+→ ewentualne kolejne wyszukiwanie
+→ SYNTHESIS
+
+Nie wymagaj, aby cały plan internetowego researchu był sztywno wygenerowany przed rozpoczęciem.
+
+Agent powinien móc po wynikach jednego narzędzia zdecydować o następnym kroku.
+
+WAŻNE
+
+Istniejące web.search i web.fetch już działają.
+
+Nie przebudowuj ich.
+
+Nie twórz nowego systemu wyszukiwania.
+
+Napraw wyłącznie routing/planning/decision logic potrzebny do tego, aby agent rzeczywiście z nich korzystał przy odpowiednich zadaniach.
+
+Nie używaj OpenAI podczas testu, ponieważ provider nadal może zwracać 429 credit_balance_exhausted.
+
+Użyj controlled providera.
+
+TEST
+
+Wykonaj jeden test odpowiadający klasie prawdziwego zadania:
+
+„Znajdź aktualnie dostępny produkt, porównaj oferty i podaj źródła.”
+
+Potwierdź, że plan NIE kończy się na samym:
+
+synteza
+
+i że rzeczywiście następuje przynajmniej:
+
+web.search
+→ wynik
+→ następna decyzja
+
+Jeżeli web.fetch jest potrzebny do zweryfikowania konkretnej oferty, agent powinien móc go wywołać.
+
+NIE RÓB
+
+* kolejnego audytu;
+* zmian Local Agent Bridge;
+* zmian Androida;
+* zmian pamięci;
+* nowych frameworków;
+* Gmaila;
+* dodatkowego systemu wyszukiwania;
+* specjalnego kodu „Samsung”.
+
+RAPORT
+
+Po zakończeniu podaj:
+
+1. dlaczego planner utworzył tylko synteza;
+2. co dokładnie zmieniłeś;
+3. jak agent rozpoznaje teraz potrzebę web researchu;
+4. czy rozwiązanie jest ogólne;
+5. jaki test wykonałeś;
+6. czy wystąpiło realne web.search;
+7. czy wynik web.search wrócił do Orchestratora;
+8. czy agent mógł podjąć następną decyzję na podstawie wyniku;
+9. jaka NOWA realna możliwość powstała.
+
+Priorytet: agent ma SAM DOBIERAĆ istniejące narzędzia do celu użytkownika, zamiast kończyć złożone zadania na samym kroku synteza.
