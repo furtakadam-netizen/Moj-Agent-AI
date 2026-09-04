@@ -1,0 +1,440 @@
+Kontynuuj projekt „Mój Agent AI”.
+
+Wprowadź wyłącznie minimalną poprawkę dwóch konkretnych barier ujawnionych przez ostatni realny test użytkownika.
+
+WAŻNE ZASADY PRACY
+
+NIE wykonuj:
+
+* testów E2E;
+* testów internetu;
+* controlled tests;
+* pełnego test suite;
+* ponownego testu Samsunga;
+* szerokiego audytu;
+* refaktoryzacji niezwiązanej bezpośrednio z problemem.
+
+Masz przede wszystkim NAPISAĆ POPRAWKĘ.
+
+Po implementacji możesz wykonać wyłącznie minimalny typecheck / kontrolę kompilacji, jeśli jest konieczna do upewnienia się, że zmieniony kod się buduje.
+
+Następnie raport i STOP.
+
+Realny test wykonamy sami w przeglądarce.
+
+⸻
+
+PROBLEM 1 — FALSE COMPLETION RESEARCHU
+
+Ostatni realny test Samsunga zakończył research z komunikatem w rodzaju:
+
+„Zebrane źródła pokrywają wszystkie wyraźnie wskazane aspekty celu.”
+
+Stało się to mimo że agent nie posiadał wystarczających danych do wykonania celu.
+
+W szczególności brakowało rzeczywistych, zweryfikowanych danych potrzebnych do:
+
+* pełnego porównania modeli;
+* cen w Polsce;
+* cen w Holandii;
+* dostępności w Polsce;
+* dostępności w Holandii;
+* RAM;
+* wariantów 512 GB / 1 TB;
+* końcowego wyboru jednego konkretnego urządzenia.
+
+Agent nie może uznać researchu za COMPLETE tylko dlatego, że:
+
+* wykonał web.search;
+* znalazł wynik wyszukiwania;
+* snippet zawiera pasujące słowo;
+* query zawiera nazwę rynku;
+* istnieje URL dotyczący tematu.
+
+Zasada
+
+web.search może maksymalnie:
+
+MISSING → PARTIAL
+
+dla wymagania wymagającego rzeczywistych danych ze strony.
+
+CONFIRMED powinno wymagać użytecznego evidence z rzeczywistego web.fetch, zgodnie z istniejącą architekturą Evidence.
+
+Szczególnie dla:
+
+* price@PL
+* price@NL
+* availability@PL
+* availability@NL
+* specification/comparison inputs
+
+nie wolno uznać wymagania za CONFIRMED wyłącznie na podstawie search result/snippetu.
+
+⸻
+
+MULTI-MARKET STATE
+
+Zachowaj ostatnią poprawkę:
+
+* price@PL
+* price@NL
+* availability@PL
+* availability@NL
+
+Nie wracaj do jednego ogólnego:
+
+* pricing
+* availability
+* location
+
+Jeżeli jeden rynek jest potwierdzony, a drugi nie:
+
+agent ma kontynuować research dla brakującego rynku.
+
+Przykład:
+
+price@NL = CONFIRMED
+price@PL = PARTIAL
+
+nie oznacza COMPLETE.
+
+Oznacza:
+
+research price@PL.
+
+⸻
+
+COVERAGE
+
+Przed zakończeniem researchu sprawdzaj wyłącznie EVIDENCE_REQUIREMENTS.
+
+Research może zakończyć się jako COMPLETE tylko wtedy, gdy wszystkie wymagane EVIDENCE_REQUIREMENTS są rzeczywiście CONFIRMED.
+
+Jeżeli istnieje:
+
+MISSING
+
+lub:
+
+PARTIAL
+
+research NIE jest COMPLETE.
+
+Wtedy:
+
+* kontynuuj research, jeśli istnieje budżet i możliwa następna akcja;
+* albo zwróć PARTIAL_RESULT, jeśli zatrzymał go budget/stagnation/brak nowych źródeł.
+
+Nigdy nie zamieniaj niepełnego coverage w COMPLETE tylko po to, żeby przejść do finalizacji.
+
+⸻
+
+PROBLEM 2 — SYNTHESIS / DERIVED OUTPUT
+
+recommendation, ranking, choice, best option, conclusion i final decision pozostają:
+
+DERIVED_OUTPUT
+
+Nie cofaj tej decyzji.
+
+Nie twórz dla nich web research slots.
+
+Nie wykonuj web.search w celu znalezienia „rekomendacji agenta”.
+
+Derived output powstaje Z EVIDENCE.
+
+⸻
+
+OPENAI / MODEL SYNTHESIS
+
+OpenAI może nadal zwracać:
+
+credit_balance_exhausted
+
+Nie naprawiaj ponownie quota handling.
+
+Nie wykonuj bezsensownych kolejnych prób wywołania providera, jeśli wiadomo już, że błąd jest permanentny dla danego przebiegu.
+
+Nie oznaczaj takiej odpowiedzi jako:
+
+source: model
+
+Nie udawaj decyzji modelowej.
+
+⸻
+
+DETERMINISTYCZNY DERIVED OUTPUT FALLBACK
+
+Dodaj minimalny mechanizm pozwalający zakończyć zadanie również wtedy, gdy:
+
+* research zebrał wystarczające evidence;
+* model synthesis jest niedostępny;
+* użytkownik oczekuje wyboru/rekomendacji/rankingu.
+
+Nie buduj drugiego modelu ani dużego rule engine.
+
+Nie próbuj imitować LLM.
+
+Mechanizm ma być prosty, jawny i deterministyczny.
+
+Zasada
+
+Jeżeli wymagane EVIDENCE_REQUIREMENTS są wystarczająco pokryte, fallback może utworzyć DERIVED_OUTPUT wyłącznie na podstawie faktycznie zebranego Evidence.
+
+Przykładowo dla zadania wyboru najlepszej opcji:
+
+1. zbierz kandydatów faktycznie występujących w Evidence;
+2. zbierz potwierdzone cechy istotne dla celu;
+3. porównaj tylko dane, które rzeczywiście posiadasz;
+4. wybierz najlepszą opcję według jawnych kryteriów wynikających z celu użytkownika;
+5. podaj uzasadnienie oparte wyłącznie na Evidence;
+6. podaj źródła.
+
+Nie dodawaj faktów z pamięci modelu.
+
+Nie wymyślaj brakujących parametrów.
+
+⸻
+
+BRAK WYSTARCZAJĄCYCH DANYCH
+
+Derived output fallback NIE może maskować niepełnego researchu.
+
+Jeżeli brakuje krytycznych Evidence Requirements:
+
+→ PARTIAL_RESULT
+
+a nie fałszywa rekomendacja.
+
+W PARTIAL_RESULT podaj:
+
+* co zostało CONFIRMED;
+* co pozostało PARTIAL;
+* co pozostało MISSING;
+* źródła;
+* reason:
+    * budget
+    * stagnation
+    * no_new_sources
+    * insufficient_evidence
+
+Jeżeli danych wystarcza do ograniczonego wyboru, ale nie do pełnego spełnienia wszystkich wymagań użytkownika, zaznacz jawnie ograniczenie.
+
+⸻
+
+SYNTHESIS FAILURE NIE MOŻE PRZERYWAĆ RESEARCHU
+
+Bardzo ważne:
+
+Jeżeli model synthesis zwróci permanentny błąd typu:
+
+credit_balance_exhausted
+
+w trakcie planu, a ResearchState nadal zawiera MISSING/PARTIAL:
+
+nie kończ całego planu z powodu synthesis failure.
+
+Research loop ma nadal wykonywać dozwolone działania:
+
+web.search
+→ web.fetch
+→ coverage
+→ kolejny brak
+→ research
+
+aż do:
+
+* pełnego coverage;
+* budget;
+* stagnation;
+* braku nowych źródeł.
+
+Dopiero potem wykonaj:
+
+* model synthesis, jeśli provider jest dostępny;
+
+albo:
+
+* deterministic DERIVED_OUTPUT fallback, jeśli evidence jest wystarczające;
+
+albo:
+
+* PARTIAL_RESULT, jeśli evidence jest niewystarczające.
+
+⸻
+
+KOLEJNOŚĆ LOGICZNA
+
+Docelowa kolejność:
+
+USER GOAL
+
+→ extract EVIDENCE_REQUIREMENTS
+
+→ web.search
+
+→ web.fetch
+
+→ update Evidence
+
+→ update ResearchState
+
+→ evaluate coverage
+
+→ jeśli MISSING/PARTIAL:
+dalszy research
+
+→ jeśli wszystkie wymagane evidence CONFIRMED:
+research complete
+
+→ DERIVED_OUTPUT
+
+→ model synthesis, jeśli dostępny
+
+ALBO
+
+→ deterministic derived-output fallback, jeśli model niedostępny
+
+→ FINAL RESULT
+
+Jeżeli research nie osiągnie wystarczającego coverage:
+
+→ PARTIAL_RESULT
+
+⸻
+
+ANTI-LOOP I BUDŻETY
+
+Zachowaj:
+
+* global research budget = 8;
+* max attempts per slot = 3;
+* stagnation threshold = 2;
+* query deduplication;
+* visited URL deduplication;
+* preferowanie różnych domen.
+
+Nie zwiększaj limitów.
+
+Nie wyłączaj stagnacji.
+
+Nie rozwiązuj false completion przez zwiększenie liczby akcji.
+
+⸻
+
+NIE RUSZAJ
+
+Nie zmieniaj:
+
+* Bing RSS;
+* parsera Bing RSS;
+* podstawowej implementacji web.search;
+* podstawowej implementacji web.fetch;
+* Evidence architecture;
+* Action Gateway;
+* Policy Engine;
+* Persistent Runner;
+* Human Gateway;
+* Androida;
+* Local Bridge;
+* pamięci;
+* Gmaila;
+* UI, chyba że istniejący kontrakt bezwzględnie wymaga minimalnej korekty;
+* OpenAI quota handling poza unikaniem kolejnych bezcelowych prób synthesis.
+
+Nie hardkoduj:
+
+* Samsunga;
+* telefonów;
+* Polski;
+* Holandii;
+* konkretnych sklepów;
+* konkretnych modeli.
+
+Mechanizm musi być ogólny.
+
+⸻
+
+PRIORYTET IMPLEMENTACYJNY
+
+Minimalna zmiana w istniejącym fallbacku/orchestratorze.
+
+Nie twórz nowego frameworka.
+
+Nie buduj nowej ontologii.
+
+Nie dodawaj ciężkiego systemu scoringowego.
+
+Wykorzystaj:
+
+* istniejący ResearchState;
+* istniejące Evidence;
+* istniejący fallback;
+* istniejący Orchestrator;
+* istniejące budżety.
+
+⸻
+
+KRYTERIA POPRAWNOŚCI KODU
+
+Po zmianie architektura ma gwarantować:
+
+1. search result sam nie daje CONFIRMED wymaganiom wymagającym fetch evidence;
+2. price@PL, price@NL, availability@PL, availability@NL pozostają niezależne;
+3. PARTIAL/MISSING nie może prowadzić do komunikatu o pełnym coverage;
+4. recommendation pozostaje DERIVED_OUTPUT;
+5. derived output nie zużywa web research budgetu;
+6. permanentny synthesis failure nie przerywa niedokończonego researchu;
+7. po zakończeniu researchu niedostępny model może zostać zastąpiony minimalnym deterministic DERIVED_OUTPUT;
+8. deterministic fallback korzysta wyłącznie z zebranego Evidence;
+9. niewystarczające evidence daje PARTIAL_RESULT zamiast wymyślonego wyboru;
+10. nie powstaje fałszywe source: model.
+
+⸻
+
+WAŻNE — NIE TESTUJ
+
+Po napisaniu zmiany:
+
+NIE wykonuj:
+
+* realnego testu Samsunga;
+* żadnego E2E;
+* web.search testów na żywym internecie;
+* web.fetch testów na żywym internecie;
+* pełnego backend suite;
+* kolejnego audytu.
+
+Jeżeli jest to konieczne, wykonaj tylko minimalny typecheck/compile dotyczący zmienionych plików.
+
+REALNY TEST WYKONAMY SAMI JAKO UŻYTKOWNIK W PRZEGLĄDARCE.
+
+Nie zużywaj czasu ani kredytów Replit Agenta na testowanie zachowania, które możemy sprawdzić ręcznie.
+
+⸻
+
+RAPORT I STOP
+
+Po implementacji podaj tylko:
+
+1. dokładną przyczynę false completion;
+2. pliki zmienione;
+3. jak uniemożliwiłeś CONFIRMED wyłącznie przez search;
+4. jak działa teraz coverage;
+5. jak synthesis failure współpracuje z research loop;
+6. jak działa deterministic DERIVED_OUTPUT fallback;
+7. kiedy zwracany jest FINAL RESULT;
+8. kiedy zwracany jest PARTIAL_RESULT;
+9. czy budżet 8/stagnation 2 pozostały bez zmian;
+10. czy możemy sami ponowić dokładnie ten sam test Samsunga w przeglądarce.
+
+Po raporcie STOP.
+
+Nie rozpoczynaj kolejnego etapu.
+
+Nie wykonuj dodatkowych testów.
+
+Priorytet:
+
+AGENT MA NAJPIERW ZDOBYĆ WYSTARCZAJĄCE FAKTY, A POTEM SAM WYPROWADZIĆ Z NICH WYNIK — NIE MOŻE UZNAWAĆ SAMEGO WYSZUKANIA ZA OSIĄGNIĘCIE CELU.
