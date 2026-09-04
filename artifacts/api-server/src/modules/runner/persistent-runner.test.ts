@@ -82,6 +82,20 @@ test("unknown action is denied by default", () => {
   });
 });
 
+test("public flight search cannot bypass default-deny policy", () => {
+  const route = readFileSync(
+    join(process.cwd(), "src/routes/travel.ts"),
+    "utf8",
+  );
+  assert.match(route, /evaluateActionPolicy\(["']flights\.search["']\)/);
+  assert.match(route, /policy\.decision\s*!==\s*["']allow["']/);
+  assert.ok(
+    route.indexOf('evaluateActionPolicy("flights.search")') <
+      route.indexOf("searchFlightOffers(parsed.data)"),
+    "Flight policy must be evaluated before the executor is called",
+  );
+});
+
 after(async () => {
   for (const key of keys) {
     await db.delete(agentTasks).where(eq(agentTasks.idempotencyKey, key));

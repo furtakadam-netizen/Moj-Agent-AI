@@ -1,6 +1,7 @@
 import { Router, type IRouter } from "express";
 import { SearchFlightsBody, SearchFlightsResponse } from "@workspace/api-zod";
 import { searchFlightOffers } from "../modules/flights/amadeus";
+import { evaluateActionPolicy } from "../modules/policy/policy-engine";
 
 const router: IRouter = Router();
 
@@ -12,6 +13,13 @@ router.post("/travel/flights/search", async (req, res) => {
   }
 
   try {
+    const policy = evaluateActionPolicy("flights.search");
+    if (policy.decision !== "allow") {
+      res.status(policy.decision === "approval" ? 202 : 403).json({
+        error: policy.reason,
+      });
+      return;
+    }
     const result = await searchFlightOffers(parsed.data);
     res.json(SearchFlightsResponse.parse(result));
   } catch (error) {
