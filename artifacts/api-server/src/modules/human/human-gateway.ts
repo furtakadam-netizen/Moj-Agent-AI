@@ -46,6 +46,24 @@ const decisionScope = (decision: HumanDecision) =>
       ? "task_action"
       : "action";
 
+const replayDecision = (
+  existing: typeof humanActionDecisions.$inferSelect,
+  input: {
+    actionId: string;
+    decision: HumanDecision;
+  },
+) => {
+  if (
+    existing.actionId !== input.actionId ||
+    existing.decision !== input.decision
+  ) {
+    throw new HumanDecisionConflictError(
+      "Human decision idempotency key is already bound to another decision",
+    );
+  }
+  return { decision: existing, replayed: true as const };
+};
+
 export async function submitHumanDecision(input: {
   policyGrant: PolicyGrant;
   actionId: string;
@@ -72,15 +90,7 @@ export async function submitHumanDecision(input: {
     .where(eq(humanActionDecisions.idempotencyKey, input.idempotencyKey))
     .limit(1);
   if (existing[0]) {
-    if (
-      existing[0].actionId !== input.actionId ||
-      existing[0].decision !== input.decision
-    ) {
-      throw new HumanDecisionConflictError(
-        "Human decision idempotency key is already bound to another decision",
-      );
-    }
-    return { decision: existing[0], replayed: true };
+    return replayDecision(existing[0], input);
   }
 
   return db.transaction(async (tx) => {
@@ -110,8 +120,21 @@ export async function submitHumanDecision(input: {
         scope: decisionScope(input.decision),
         expiresAt,
       })
+      .onConflictDoNothing({
+        target: humanActionDecisions.idempotencyKey,
+      })
       .returning();
-    if (!decision) throw new HumanDecisionConflictError("Decision was not stored");
+    if (!decision) {
+      const [winner] = await tx
+        .select()
+        .from(humanActionDecisions)
+        .where(eq(humanActionDecisions.idempotencyKey, input.idempotencyKey))
+        .limit(1);
+      if (!winner) {
+        throw new HumanDecisionConflictError("Decision was not stored");
+      }
+      return replayDecision(winner, input);
+    }
 
     const correctionStrategy = isApproval(input.decision)
       ? "RETRY_SAME"

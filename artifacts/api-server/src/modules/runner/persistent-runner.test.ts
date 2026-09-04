@@ -16,6 +16,7 @@ import {
   PolicyBypassError,
 } from "../actions/action-gateway";
 import {
+  HumanDecisionConflictError,
   HumanGatewayBypassError,
   submitHumanDecision,
   type HumanDecision,
@@ -992,6 +993,78 @@ test("concurrent replay returns the same persisted human decision", async () => 
   assert.equal(replayA.decision.id, first.decision.id);
   assert.equal(replayB.decision.id, first.decision.id);
 
+  const decisions = await db
+    .select()
+    .from(humanActionDecisions)
+    .where(eq(humanActionDecisions.idempotencyKey, decisionKey));
+  assert.equal(decisions.length, 1);
+});
+
+test("concurrent first human decisions create once and replay deterministically", async () => {
+  const action = await createActionAwaitingHuman(`test-${randomUUID()}`);
+  const decisionKey = `decision-${randomUUID()}`;
+  const input = {
+    policyGrant: humanPolicyGrant(),
+    actionId: action.id,
+    idempotencyKey: decisionKey,
+    decision: "DEFER" as const,
+    ttlMs: 60_000,
+  };
+  const before = await db
+    .select()
+    .from(humanActionDecisions)
+    .where(eq(humanActionDecisions.idempotencyKey, decisionKey));
+  assert.equal(before.length, 0);
+
+  const [first, second] = await Promise.all([
+    submitHumanDecision(input),
+    submitHumanDecision({
+      ...input,
+      policyGrant: humanPolicyGrant(),
+    }),
+  ]);
+
+  assert.deepEqual(
+    [first.replayed, second.replayed].sort(),
+    [false, true],
+  );
+  assert.equal(first.decision.id, second.decision.id);
+  const decisions = await db
+    .select()
+    .from(humanActionDecisions)
+    .where(eq(humanActionDecisions.idempotencyKey, decisionKey));
+  assert.equal(decisions.length, 1);
+});
+
+test("concurrent first human decisions with different scope conflict", async () => {
+  const action = await createActionAwaitingHuman(`test-${randomUUID()}`);
+  const other = await createActionAwaitingHuman(`test-${randomUUID()}`);
+  const decisionKey = `decision-${randomUUID()}`;
+
+  const results = await Promise.allSettled([
+    submitHumanDecision({
+      policyGrant: humanPolicyGrant(),
+      actionId: action.id,
+      idempotencyKey: decisionKey,
+      decision: "APPROVE_ONCE",
+      ttlMs: 60_000,
+    }),
+    submitHumanDecision({
+      policyGrant: humanPolicyGrant(),
+      actionId: other.id,
+      idempotencyKey: decisionKey,
+      decision: "APPROVE_FOR_TASK",
+      ttlMs: 60_000,
+    }),
+  ]);
+
+  assert.equal(
+    results.filter((result) => result.status === "fulfilled").length,
+    1,
+  );
+  const rejected = results.find((result) => result.status === "rejected");
+  assert.ok(rejected && rejected.status === "rejected");
+  assert.ok(rejected.reason instanceof HumanDecisionConflictError);
   const decisions = await db
     .select()
     .from(humanActionDecisions)

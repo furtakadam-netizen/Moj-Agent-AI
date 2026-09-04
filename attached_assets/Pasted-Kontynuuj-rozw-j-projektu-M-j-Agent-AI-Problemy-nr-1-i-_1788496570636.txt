@@ -1,0 +1,74 @@
+Kontynuuj rozwój projektu „Mój Agent AI”.
+
+Problemy nr 1 i nr 2 zostały zakończone:
+
+* idempotency key jest związany z payloadem;
+* lease/fencing i recovery są zabezpieczone;
+* domyślny recovery po wygaśnięciu lease jest fail-closed;
+* idempotent takeover wymaga jawnej polityki;
+* 40/40 testów PASS;
+* pełny typecheck PASS.
+
+Nie cofaj ani nie osłabiaj tych zabezpieczeń.
+
+TERAZ ZAJMIJ SIĘ WYŁĄCZNIE PROBLEMEM NR 3:
+
+„Wyścig dwóch pierwszych zapisów Human Gateway.”
+
+Aktualne ryzyko:
+Dwa równoczesne, identyczne wywołania z nowym kluczem decyzji mogą jednocześnie nie znaleźć rekordu. Jeden INSERT wygrywa, drugi może otrzymać błąd unique zamiast poprawnego wyniku replayed: true.
+
+CEL:
+Zapewnić, aby równoczesne pierwsze żądania dotyczące tego samego klucza decyzji były obsługiwane deterministycznie.
+
+WYMAGANIA:
+
+1. Przeanalizuj aktualną implementację Human Gateway i istniejące constrainty/operacje bazodanowe.
+2. Nie zmieniaj semantyki decyzji Human Gateway.
+3. Nie zmieniaj Policy Engine ani runnera.
+4. Nie osłabiaj:
+    * TTL decyzji;
+    * scope decyzji do Action/Task;
+    * atomowej konsumpcji APPROVE_ONCE;
+    * ochrony przed podrobionym grantem;
+    * konfliktu ponownego przypisania klucza decyzji.
+5. Dla dwóch równoczesnych identycznych pierwszych żądań:
+    * dokładnie jedna decyzja ma zostać utworzona;
+    * drugie żądanie ma otrzymać poprawny wynik replay/deterministycznego odczytu;
+    * nie może wyciec surowy błąd unique constraint.
+6. Jeśli równoczesne żądania mają różne dane/zakres, zachowaj istniejącą ochronę przed konfliktem.
+7. Użyj najmniejszej bezpiecznej zmiany. Nie dodawaj tabel ani migracji, jeśli nie są konieczne.
+
+TESTY:
+Dodaj rzeczywisty test wyścigu dwóch PIERWSZYCH równoczesnych zapisów z nowym kluczem decyzji.
+
+Test musi sprawdzać:
+
+* oba żądania startują przed utworzeniem rekordu;
+* dokładnie jeden rekord zostaje zapisany;
+* jedno żądanie tworzy decyzję;
+* drugie otrzymuje replay albo równoważny poprawny rezultat;
+* brak błędu unique constraint;
+* brak dwóch decyzji;
+* różne scope/dane nadal powodują konflikt;
+* APPROVE_ONCE nadal może zostać skonsumowane tylko raz;
+* istniejące testy Human Gateway nadal przechodzą.
+
+Po implementacji uruchom:
+
+* pełny suite testów;
+* pełny typecheck workspace;
+* jeśli istnieje osobny test concurrency/race, uruchom go również.
+
+Na końcu podaj:
+
+* dokładny mechanizm race condition przed poprawką;
+* zastosowane rozwiązanie;
+* zmienione pliki;
+* nowe testy;
+* wyniki testów;
+* wynik typecheck;
+* potwierdzenie zachowania wszystkich istniejących invariants;
+* pozostałe ryzyka.
+
+NIE ZAJMUJ SIĘ JESZCZE PROBLEMEM NR 4 dotyczącym uprzywilejowanego autora PostgreSQL.
