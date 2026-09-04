@@ -1,0 +1,209 @@
+Kontynuuj projekt „Mój Agent AI”.
+
+Realny test użytkownika potwierdził, że:
+
+web.search → działa
+web.fetch → działa
+wyniki są trafne
+źródła są zachowane
+PARTIAL_RESULT → działa
+
+Agent znalazł rzeczywiste wyniki dotyczące Samsunga i pobrał adekwatną stronę Samsung NL.
+
+Problem jest teraz inny:
+
+Agent zatrzymał research po:
+
+web.search
+→ web.fetch
+→ partial result
+
+mimo że cel użytkownika wymagał zebrania znacznie większej ilości informacji:
+
+* porównania modeli;
+* RAM;
+* 512 GB / 1 TB;
+* cen;
+* dostępności;
+* ofert NL;
+* ofert PL;
+* ewentualnie innych ofert UE;
+* wyboru jednego konkretnego telefonu.
+
+CEL ETAPU: ITERATIVE RESEARCH / GOAL COMPLETION
+
+Agent nie może uznawać researchu za wystarczający tylko dlatego, że wykonał jedno web.search i jedno web.fetch.
+
+Po każdym wyniku powinien ocenić:
+
+„Czy mam już wystarczające informacje, żeby wykonać CEL użytkownika?”
+
+Jeżeli NIE:
+
+→ wykonaj kolejne potrzebne wyszukiwanie lub fetch.
+
+Dopiero gdy ma wystarczające dane:
+
+→ final.synthesis
+
+OCZEKIWANY PRZEPŁYW
+
+Przykładowo:
+
+USER GOAL
+→ web.search
+→ wyniki
+→ ocena brakujących informacji
+→ web.fetch
+→ wynik
+→ nadal brakuje cen PL
+→ web.search
+→ wyniki
+→ web.fetch
+→ nadal brakuje wariantu 1 TB
+→ web.search
+→ wynik
+→ wystarczające dane
+→ final.synthesis
+
+Nie hardkoduj tej konkretnej sekwencji.
+
+Agent ma dobierać kolejne kroki na podstawie celu i już zebranych danych.
+
+WAŻNE
+
+Rozwiązanie musi być OGÓLNE.
+
+Nie twórz:
+
+if Samsung → search again
+
+ani:
+
+if phone → search prices
+
+Ta sama logika ma działać dla innych złożonych zadań researchowych, np.:
+
+* porównania hoteli;
+* produktów;
+* usług;
+* cen;
+* firm;
+* aktualnych informacji;
+* ofert;
+* dokumentacji.
+
+PROVIDER NIEDOSTĘPNY
+
+OpenAI nadal może zwracać:
+
+credit_balance_exhausted
+
+Dlatego nie uzależniaj całej logiki kontynuacji researchu wyłącznie od aktywnego modelu.
+
+Jeżeli model jest niedostępny, istniejący fallback powinien potrafić wykonać ograniczoną, ale sensowną kontynuację researchu na podstawie:
+
+* celu użytkownika;
+* wykonanych kroków;
+* brakujących kategorii informacji;
+* wyników wyszukiwania.
+
+Nie udawaj decyzji modelowej.
+
+BUDŻET AUTONOMII
+
+Agent nie może również wyszukiwać bez końca.
+
+Dodaj mały budżet researchu, wykorzystując istniejące mechanizmy budżetów, jeśli to możliwe.
+
+Przykładowy limit:
+
+maksymalnie kilka kolejnych web.search/web.fetch na jedno zadanie.
+
+Po osiągnięciu limitu:
+
+→ zwróć najlepszy dostępny PARTIAL_RESULT
+→ powiedz użytkownikowi, czego nie udało się ustalić.
+
+Nie twórz nieskończonej pętli.
+
+PARTIAL RESULT
+
+PARTIAL_RESULT nie powinien uruchamiać się tylko dlatego, że final.synthesis jest niedostępna po pierwszym fetchu.
+
+Najpierw wykorzystaj dostępny budżet researchu do zebrania sensownej ilości danych.
+
+Dopiero potem zwróć częściowy wynik.
+
+TEST
+
+Nie wykonuj szerokiego audytu.
+
+Wykonaj jeden controlled test z realnym internetem dla złożonego celu wymagającego informacji z więcej niż jednego źródła.
+
+Test musi potwierdzić przynajmniej:
+
+web.search
+→ web.fetch
+→ kolejna ocena celu
+→ kolejne web.search lub web.fetch
+→ wynik
+
+Nie wystarczy:
+
+web.search
+→ web.fetch
+→ stop
+
+Nie używaj płatnego OpenAI.
+
+NIE ZMIENIAJ
+
+* jakości obecnego web.search;
+* parsera Bing RSS;
+* Androida;
+* Local Bridge;
+* pamięci;
+* Gmaila;
+* UI, jeśli nie jest to konieczne;
+* architektury Evidence.
+
+KRYTERIUM UKOŃCZENIA
+
+Agent potrafi kontynuować research aż:
+
+A) zbierze wystarczające dane do realizacji celu,
+
+albo
+
+B) wykorzysta bezpieczny budżet researchu i zwróci PARTIAL_RESULT z informacją, czego nadal brakuje.
+
+Najważniejsza zmiana:
+
+NIE:
+„wykonałem narzędzie, więc skończyłem”
+
+TYLKO:
+„czy osiągnąłem cel użytkownika?”
+
+RAPORT
+
+Podaj:
+
+1. dlaczego agent zatrzymywał się po pierwszym fetchu;
+2. co zmieniłeś;
+3. jak oceniana jest potrzeba kontynuacji;
+4. jak działa to bez OpenAI;
+5. jaki jest limit/budżet researchu;
+6. jak zapobiegasz pętli;
+7. jaki realny test wykonałeś;
+8. ile web.search/web.fetch wykonał agent;
+9. czy korzystał z więcej niż jednego źródła;
+10. czy wynik każdego kroku wpływał na następny krok;
+11. czy rozwiązanie jest ogólne;
+12. czy możemy ponowić dokładnie ten sam test Samsunga w przeglądarce.
+
+Nie proponuj kolejnego audytu.
+
+Priorytet:
+agent ma DOPROWADZAĆ CEL DO KOŃCA, a nie tylko wykonać pierwsze dostępne narzędzie.
