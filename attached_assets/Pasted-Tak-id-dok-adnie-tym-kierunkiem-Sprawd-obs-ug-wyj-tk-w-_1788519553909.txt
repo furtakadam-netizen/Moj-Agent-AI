@@ -1,0 +1,55 @@
+Tak — idź dokładnie tym kierunkiem.
+
+Sprawdź obsługę wyjątków Persistent Runnera i ustal najwęższy poprawny sposób obsługi trwałego błędu providera:
+
+type: insufficient_quota
+code: credit_balance_exhausted
+
+Wymagane zachowanie:
+
+1. credit_balance_exhausted musi zatrzymać fallback dla decyzji modelu.
+2. Nie wolno po takim błędzie wykonywać flights.search, hotels.search, transport.search ani innego narzędzia wybranego przez fallback.
+3. Nie wolno oznaczać żadnej decyzji po tym błędzie jako source: "model".
+4. Szczegóły błędu zapisz w istniejącym failureInfo, w tym bezpiecznie:
+    * status,
+    * providerType,
+    * providerCode,
+    * providerMessage,
+    * requestId,
+    * retryAfter, jeśli istnieje.
+5. Plan/task ma zakończyć się uczciwie jako FAILED, ponieważ model wymagany do dalszej decyzji jest niedostępny.
+6. credit_balance_exhausted nie może uruchamiać retry.
+7. Nie zmieniaj ogólnego mechanizmu retry Persistent Runnera dla innych błędów, które rzeczywiście mogą być tymczasowe.
+8. Nie usuwaj fallbacku globalnie. Zatrzymaj go tylko tam, gdzie błąd providera oznacza, że dalsze udawanie decyzji modelowej byłoby semantycznie niepoprawne.
+9. Zachowaj możliwość jawnego source: "fallback" w przypadkach, w których fallback jest celowo dopuszczony.
+10. Nie wykonuj teraz płatnego testu OpenAI — quota nadal nie została naprawiona.
+
+Najpierw sprawdź istniejącą ścieżkę wyjątków i wykorzystaj obecne mechanizmy zamiast tworzyć drugi system obsługi błędów.
+
+Po zmianie wykonaj minimalną weryfikację zmienionego zachowania.
+
+Następnie odpowiedz mi konkretnie:
+
+* gdzie przechwytywany jest credit_balance_exhausted;
+* gdzie trafia failureInfo;
+* czy fallback zostaje zatrzymany;
+* czy jakiekolwiek narzędzie może zostać wykonane po tym błędzie;
+* czy retry Runnera dla innych błędów pozostało bez zmian;
+* jakie pliki zmieniłeś;
+* wynik testów/typecheck;
+* czy potrzebujesz teraz ode mnie jakiejkolwiek czynności.
+
+Jeżeli potrzebujesz działania człowieka, podaj je dokładnie jako:
+
+HUMAN ACTION REQUIRED
+
+Co mam zrobić:
+[…]
+
+Dlaczego:
+[…]
+
+Co mam Ci zwrócić:
+[…]
+
+Nie przechodź jeszcze do kolejnego dużego etapu.
