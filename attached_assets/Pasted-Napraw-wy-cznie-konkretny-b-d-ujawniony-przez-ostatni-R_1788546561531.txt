@@ -1,0 +1,459 @@
+Napraw wyłącznie konkretny błąd ujawniony przez ostatni REALNY test użytkownika w przeglądarce.
+
+ZASADA PRACY
+
+TY PISZESZ KOD.
+MY TESTUJEMY.
+
+NIE wykonuj:
+
+* testu Samsunga;
+* E2E;
+* testów internetu;
+* web.search/web.fetch na żywo;
+* controlled tests;
+* pełnego backend suite;
+* szerokiego audytu;
+* kolejnych eksperymentów po implementacji.
+
+Po zmianie dopuszczalny jest wyłącznie minimalny typecheck/compile, jeśli jest konieczny.
+
+Potem RAPORT i STOP.
+
+⸻
+
+RZECZYWISTY BŁĄD
+
+Po poprzedniej poprawce wykonaliśmy ręcznie dokładnie ten sam test Samsunga w prawdziwej aplikacji.
+
+Rzeczywisty przebieg nadal zakończył się:
+
+PLAN / COMPLETED 2/4
+
+Widoczna sekwencja:
+
+1. web.search
+2. synteza
+3. web.fetch
+4. web.search
+
+Następnie:
+
+DECYZJA / FALLBACK final
+
+z komunikatem:
+
+„Zebrane źródła pokrywają wszystkie wyraźnie wskazane aspekty celu.”
+
+To jest FALSE COMPLETION.
+
+Agent NIE posiadał wymaganych danych i NIE wykonał celu.
+
+Nie podał m.in.:
+
+* jednego wybranego telefonu;
+* pełnego porównania;
+* RAM/pamięci;
+* cen PL i NL;
+* potwierdzonej dostępności PL i NL;
+* miejsca zakupu;
+* najniższej ceny;
+* pełnego DERIVED_OUTPUT.
+
+Mimo tego plan otrzymał status COMPLETED.
+
+⸻
+
+WAŻNY WNIOSEK
+
+Poprzednia poprawka miała powodować:
+
+model/fallback final
+→ evaluateResearchState
+→ jeśli MISSING/PARTIAL
+→ ODRZUĆ final
+→ wróć do research loop
+
+Realny przebieg dowodzi, że istnieje co najmniej jedna ścieżka:
+
+FALLBACK final
+→ COMPLETED
+
+która nadal:
+
+* omija evaluateResearchState,
+    ALBO
+* korzysta z innego ResearchState,
+    ALBO
+* błędnie interpretuje jego wynik,
+    ALBO
+* wykonuje finalizację w innym miejscu niż poprawiona ścieżka.
+
+Nie zakładaj, że poprzednia poprawka działa tylko dlatego, że kod wygląda poprawnie.
+
+Realny przebieg jest dowodem, że istnieje druga/brakująca ścieżka finalizacji.
+
+⸻
+
+ZADANIE
+
+Prześledź WYŁĄCZNIE wszystkie miejsca w runtime, które mogą doprowadzić research plan do:
+
+* final
+* FALLBACK final
+* COMPLETED
+* final synthesis
+* deterministic derived output
+* zakończenia planu
+
+Znajdź dokładną ścieżkę odpowiedzialną za:
+
+DECYZJA / FALLBACK final
+→
+PLAN / COMPLETED
+
+w sytuacji, gdy ResearchState nadal ma niepotwierdzone wymagania.
+
+Nie wykonuj szerokiego audytu repozytorium.
+
+Prześledź tylko control flow finalizacji research planu.
+
+⸻
+
+JEDEN INVARIANT
+
+Wprowadź jeden wspólny invariant:
+
+ŻADEN RESEARCH PLAN NIE MOŻE PRZEJŚĆ DO COMPLETED, JEŚLI REQUIRED EVIDENCE NIE JEST W PEŁNI CONFIRMED.
+
+Nie może mieć znaczenia, skąd pochodzi final:
+
+* model;
+* fallback;
+* deterministic fallback;
+* synthesis;
+* quota fallback;
+* recovery;
+* inna istniejąca ścieżka.
+
+Przed trwałym przejściem research planu do COMPLETED musi istnieć jedna wspólna walidacja:
+
+evaluateResearchState(...)
+
+Jeżeli istnieje przynajmniej jeden wymagany:
+
+* MISSING
+    lub
+* PARTIAL
+
+to:
+
+COMPLETED = ZABRONIONE.
+
+⸻
+
+CENTRALIZACJA GUARDU
+
+Jeżeli obecnie walidacja znajduje się tylko w provider.ts przy konkretnej decyzji final, to jest za wysoko w stosie i można ją ominąć.
+
+Nie duplikuj tej samej logiki w pięciu miejscach.
+
+Umieść minimalny guard w takim punkcie control flow, przez który MUSI przejść każda finalizacja research planu.
+
+Preferuj wykorzystanie istniejącego Orchestratora/ResearchState zamiast nowego subsystemu.
+
+Cel:
+
+dowolne:
+
+MODEL final
+FALLBACK final
+DETERMINISTIC final
+
+muszą przed COMPLETED przejść przez ten sam:
+
+RESEARCH COMPLETION GUARD.
+
+⸻
+
+ZACHOWANIE PRZY NIEPEŁNYM COVERAGE
+
+Jeżeli final zostanie zgłoszony, ale ResearchState ma:
+
+MISSING/PARTIAL
+
+to NIE:
+
+→ COMPLETED
+
+tylko:
+
+1. odrzuć final;
+2. wybierz następne brakujące EVIDENCE_REQUIREMENT;
+3. kontynuuj research, jeśli:
+    * jest budżet;
+    * nie ma stagnacji;
+    * istnieje możliwa następna akcja.
+
+Jeżeli dalszy research nie jest możliwy:
+
+→ PARTIAL_RESULT
+
+z prawdziwym powodem:
+
+* budget
+* stagnation
+* no_new_sources
+* no_new_queries
+* insufficient_evidence
+
+Nigdy:
+
+niepełne evidence
+→ „wszystkie aspekty pokryte”
+→ COMPLETED.
+
+⸻
+
+SEARCH NIE JEST CONFIRMATION
+
+Zachowaj invariant:
+
+web.search
+może maksymalnie:
+
+MISSING → PARTIAL.
+
+Nie może sam potwierdzić wymagania wymagającego rzeczywistych danych.
+
+CONFIRMED dla takich wymagań musi pochodzić z użytecznego web.fetch/Evidence.
+
+Dotyczy szczególnie:
+
+* price@market
+* availability@market
+* specifications
+* factual comparison inputs.
+
+⸻
+
+MULTI-MARKET
+
+Nie cofaj istniejącej poprawki.
+
+Zachowaj niezależne wymagania typu:
+
+* price@PL
+* price@NL
+* availability@PL
+* availability@NL
+
+Jeżeli choć jeden wymagany wymiar pozostaje MISSING/PARTIAL:
+
+research nie jest COMPLETE.
+
+⸻
+
+DERIVED OUTPUT
+
+Zachowaj:
+
+* recommendation
+* ranking
+* choice
+* best option
+* conclusion
+* final decision
+
+jako DERIVED_OUTPUT.
+
+Nie zamieniaj ich ponownie w research slots.
+
+Ale również:
+
+istnienie mechanizmu DERIVED_OUTPUT NIE może ominąć Research Completion Guard.
+
+Najpierw:
+
+EVIDENCE COMPLETE
+
+dopiero potem:
+
+DERIVED OUTPUT.
+
+⸻
+
+SYNTHESIS / OPENAI
+
+Nie naprawiaj ponownie quota handling.
+
+credit_balance_exhausted jest znaną, osobną sytuacją.
+
+Permanentny synthesis failure:
+
+NIE może spowodować COMPLETED przy niepełnym evidence.
+
+NIE może też zatrzymać researchu, jeśli istnieją dalsze możliwe kroki.
+
+Po pełnym evidence:
+
+* model synthesis, jeśli dostępny;
+    albo
+* deterministic DERIVED_OUTPUT, jeśli model niedostępny.
+
+⸻
+
+STATUS PLANU
+
+Szczególnie sprawdź miejsce, które ustawia:
+
+plan.status = COMPLETED
+
+lub równoważny trwały status.
+
+To jest ostatnia linia obrony.
+
+Research plan nie może otrzymać COMPLETED bez pozytywnego Research Completion Guard.
+
+Jeżeli istnieje wiele miejsc ustawiających COMPLETED dla researchu, doprowadź minimalnie do tego, żeby wszystkie przechodziły przez wspólną walidację.
+
+Nie przebudowuj całego lifecycle planu.
+
+⸻
+
+NIE RUSZAJ
+
+Nie zmieniaj:
+
+* Bing RSS;
+* parsera Bing RSS;
+* jakości wyszukiwania;
+* podstawowego web.search;
+* podstawowego web.fetch;
+* Evidence architecture;
+* Policy Engine;
+* Action Gateway;
+* Persistent Runner, poza absolutnie koniecznym guardem finalizacji, jeśli właśnie tam znajduje się wspólny punkt;
+* Human Gateway;
+* Androida;
+* Local Bridge;
+* pamięci;
+* Gmaila;
+* UI;
+* budżetu researchu;
+* stagnation threshold;
+* per-slot attempts;
+* OpenAI quota handling.
+
+Nie zwiększaj limitów.
+
+Nie hardkoduj:
+
+* Samsunga;
+* telefonów;
+* Polski;
+* Holandii;
+* konkretnych sklepów.
+
+⸻
+
+BUDŻETY POZOSTAJĄ
+
+* global research actions = 8
+* max attempts per slot = 3
+* stagnation = 2 akcje bez progressu
+
+⸻
+
+OCZEKIWANY CONTROL FLOW
+
+Poprawny runtime:
+
+USER GOAL
+
+→ ResearchState
+
+→ web.search
+
+→ PARTIAL
+
+→ web.fetch
+
+→ update Evidence
+
+→ evaluateResearchState
+
+→ model/fallback próbuje final
+
+→ RESEARCH COMPLETION GUARD
+
+Jeżeli istnieje MISSING/PARTIAL:
+
+→ FINAL ODRZUCONY
+→ dalszy research
+
+Jeżeli research nie może być kontynuowany:
+
+→ PARTIAL_RESULT
+
+Dopiero jeśli:
+
+ALL REQUIRED EVIDENCE = CONFIRMED
+
+→ research complete
+→ DERIVED_OUTPUT
+→ FINAL RESULT
+→ COMPLETED
+
+⸻
+
+WAŻNE: NIE TESTUJ
+
+Po napisaniu poprawki NIE wykonuj żadnych funkcjonalnych testów.
+
+Nie próbuj udowadniać poprawki przez:
+
+* test Samsunga;
+* mocked test;
+* controlled test;
+* real web;
+* pełny suite.
+
+MY wykonamy realny test w przeglądarce.
+
+Ty masz:
+
+1. znaleźć ścieżkę omijającą guard;
+2. napisać minimalną poprawkę;
+3. ewentualnie zrobić minimalny typecheck;
+4. zaraportować;
+5. STOP.
+
+⸻
+
+RAPORT
+
+Po implementacji podaj wyłącznie:
+
+1. dokładną ścieżkę, która powodowała:
+    FALLBACK final → COMPLETED;
+2. dlaczego poprzedni guard jej nie obejmował;
+3. pliki zmienione;
+4. gdzie znajduje się teraz wspólny Research Completion Guard;
+5. jakie wszystkie rodzaje finalizacji przez niego przechodzą;
+6. co dzieje się z final, gdy istnieje MISSING/PARTIAL;
+7. co dzieje się, gdy nie można kontynuować researchu;
+8. potwierdzenie, że search nadal daje maksymalnie PARTIAL;
+9. potwierdzenie, że multi-market slots pozostały;
+10. potwierdzenie, że recommendation nadal jest DERIVED_OUTPUT;
+11. potwierdzenie, że budżety nie zostały zmienione;
+12. czy wykonano tylko minimalny typecheck/compile;
+13. czy możemy teraz SAMI ponowić ten sam test Samsunga.
+
+Po raporcie STOP.
+
+Nie przechodź do kolejnego etapu.
+
+Najważniejszy invariant:
+
+RESEARCH PLAN Z NIEPEŁNYM EVIDENCE NIGDY NIE MOŻE OTRZYMAĆ STATUSU COMPLETED — NIEZALEŻNIE OD TEGO, KTO WYGENEROWAŁ final.
