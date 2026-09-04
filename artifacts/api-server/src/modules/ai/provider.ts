@@ -204,6 +204,20 @@ const deterministicDecision = (
   };
 };
 
+const fallbackDecision = (
+  context: ModelDecisionContext,
+  cause: string,
+): GeneratedModelDecision => {
+  const decision = deterministicDecision(context);
+  return {
+    decision: {
+      ...decision,
+      reason: `${decision.reason} Fallback providera: ${cause}.`,
+    },
+    source: "fallback",
+  };
+};
+
 let decisionOverride:
   | ((context: ModelDecisionContext) => Promise<ModelDecision> | ModelDecision)
   | undefined;
@@ -227,7 +241,7 @@ export async function generateModelDecision(
   }
   const apiKey = modelApiKey();
   if (!apiKey) {
-    return { decision: deterministicDecision(context), source: "fallback" };
+    return fallbackDecision(context, "brak skonfigurowanych danych uwierzytelniających");
   }
 
   let response: Response;
@@ -307,26 +321,31 @@ export async function generateModelDecision(
         ],
       }),
     });
-  } catch {
-    return { decision: deterministicDecision(context), source: "fallback" };
+  } catch (error) {
+    return fallbackDecision(
+      context,
+      error instanceof Error ? error.message : "błąd infrastruktury providera",
+    );
   }
   if (!response.ok) {
-    return { decision: deterministicDecision(context), source: "fallback" };
+    return fallbackDecision(context, `provider zwrócił HTTP ${response.status}`);
   }
-  const payload = (await response.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
-  const content = payload.choices?.[0]?.message?.content;
-  if (!content) {
-    throw new ModelDecisionValidationError("Model returned an empty decision");
-  }
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(content);
-  } catch {
-    throw new ModelDecisionValidationError("Model returned invalid JSON");
+    const payload = (await response.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
+    };
+    const content = payload.choices?.[0]?.message?.content;
+    if (!content) {
+      throw new ModelDecisionValidationError("Model returned an empty decision");
+    }
+    const parsed = JSON.parse(content) as unknown;
+    return { decision: parseModelDecision(parsed), source: "model" };
+  } catch (error) {
+    return fallbackDecision(
+      context,
+      error instanceof Error ? error.message : "niepoprawna odpowiedź modelu",
+    );
   }
-  return { decision: parseModelDecision(parsed), source: "model" };
 }
 
 export async function generateGeneralReply(
@@ -491,7 +510,7 @@ function fallbackSynthesis(context: TaskSynthesisContext): string {
 export async function generateTaskSynthesis(
   context: TaskSynthesisContext,
 ): Promise<AgentMessageResponse> {
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = modelApiKey();
   const memorySummary = [
     ...context.memory.relevantNotes,
     ...context.memory.preferences,
@@ -510,7 +529,7 @@ export async function generateTaskSynthesis(
   let reply: string | undefined;
   if (apiKey) {
     const response = await fetch(
-      `${process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1"}/chat/completions`,
+      `${modelBaseUrl()}/chat/completions`,
       {
         method: "POST",
         headers: {
@@ -518,7 +537,10 @@ export async function generateTaskSynthesis(
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: process.env.OPENAI_MODEL ?? "gpt-5.4-mini",
+          model:
+            process.env.AI_INTEGRATIONS_OPENAI_MODEL ??
+            process.env.OPENAI_MODEL ??
+            "gpt-5.4-mini",
           max_completion_tokens: 700,
           messages: [
             {
