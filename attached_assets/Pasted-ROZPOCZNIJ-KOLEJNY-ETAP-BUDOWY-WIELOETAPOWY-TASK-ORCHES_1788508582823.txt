@@ -1,0 +1,448 @@
+ROZPOCZNIJ KOLEJNY ETAP BUDOWY: WIELOETAPOWY TASK ORCHESTRATOR
+
+Na podstawie aktualnego stanu projektu rozpocznij implementację pierwszej prawdziwej warstwy autonomicznego wykonywania zadań.
+
+Nie wykonuj ponownie zakończonych audytów bezpieczeństwa ani nie wracaj do wcześniej zamkniętych tematów, chyba że podczas implementacji pojawi się konkretny błąd blokujący ten etap.
+
+CEL:
+
+Zbuduj trwały Task Orchestrator, który potrafi zamienić jedną wiadomość użytkownika w trwały plan składający się z wielu kroków i wykonywać te kroki kolejno z wykorzystaniem istniejącego Action Runnera.
+
+Docelowy przepływ:
+
+USER MESSAGE
+→ PLAN
+→ PERSIST PLAN
+→ EXECUTE STEP
+→ OBSERVE RESULT
+→ DECIDE NEXT STEP
+→ EXECUTE NEXT STEP
+→ …
+→ FINAL SYNTHESIS
+→ FINAL RESPONSE
+
+WAŻNE:
+Nie buduj jednorazowego workflow tylko dla lotów. Zbuduj ogólną warstwę orchestratora, do której kolejne narzędzia będzie można dodawać przez Tool Registry.
+
+==================================================
+
+1. TOOL REGISTRY
+    ==================================================
+
+Dodaj centralny rejestr narzędzi.
+
+Każde narzędzie powinno mieć co najmniej:
+
+* stabilną nazwę;
+* opis przeznaczenia;
+* schema wejścia;
+* schema wyniku;
+* funkcję wykonującą;
+* informację, czy wymaga Human Gateway;
+* ograniczenia/politykę użycia.
+
+Pierwszym zarejestrowanym realnym narzędziem ma być:
+
+flights.search
+
+Podepnij istniejące:
+
+searchFlightOffers()
+
+Nie duplikuj implementacji wyszukiwania lotów.
+
+Architektura ma pozwalać później dodać np.:
+
+hotels.search
+trains.search
+calendar.create
+calendar.update
+notifications.send
+
+bez przepisywania orchestratora.
+
+==================================================
+2. PERSISTENT PLAN
+
+Dodaj trwały model planu w PostgreSQL.
+
+Plan powinien mieć stabilny identyfikator oraz co najmniej:
+
+* planId;
+* owner/user scope przygotowany architektonicznie na przyszłe auth;
+* status;
+* original user request;
+* plan version;
+* current step;
+* timestamps;
+* final result;
+* failure information;
+* cancellation information.
+
+Statusy zaprojektuj jako jawny state machine, np.:
+
+PLANNING
+READY
+EXECUTING
+WAITING_HUMAN
+COMPLETED
+FAILED
+CANCELLED
+
+Nie używaj luźnych stringów rozsianych po kodzie.
+
+==================================================
+3. PERSISTENT PLAN STEPS
+
+Każdy plan musi mieć osobne trwałe kroki.
+
+Minimalny model kroku:
+
+* stepId;
+* planId;
+* sequence/order;
+* toolName;
+* input;
+* status;
+* attempt;
+* result;
+* error;
+* timestamps;
+* zależności;
+* actionId;
+* evidenceId, jeśli istnieje.
+
+Statusy kroku powinny być jawne, np.:
+
+PENDING
+READY
+EXECUTING
+WAITING_HUMAN
+COMPLETED
+FAILED
+SKIPPED
+CANCELLED
+
+Krok musi mieć możliwość odwoływania się do wyników wcześniejszych kroków.
+
+==================================================
+4. STEP INPUT RESOLUTION
+
+Dodaj mechanizm przekazywania wyniku poprzedniego kroku do kolejnego.
+
+Przykład:
+
+STEP 1:
+flights.search
+→ zwraca oferty
+
+STEP 2:
+analysis/synthesis
+→ otrzymuje wynik STEP 1
+
+Nie zakładaj, że dane zawsze będą pochodziły bezpośrednio z użytkownika.
+
+Zaprojektuj bezpieczny, strukturalny mechanizm referencji typu:
+
+previous step result
+plan context
+user request
+MemoryContext
+
+Nie opieraj całego mechanizmu na ręcznym sklejaniu stringów.
+
+==================================================
+5. PLANNER
+
+Dodaj planner tworzący strukturalny plan.
+
+Na tym etapie planner może działać hybrydowo:
+
+* model AI może zaproponować strukturę planu;
+* backend waliduje plan;
+* tylko narzędzia znajdujące się w Tool Registry mogą zostać zaakceptowane;
+* każde wejście narzędzia musi przejść odpowiednią walidację;
+* planner nie może samodzielnie wykonywać narzędzi.
+
+Bardzo ważne:
+
+MODEL NIE MOŻE BEZPOŚREDNIO WYKONYWAĆ TOOLI.
+
+Model może zaproponować:
+
+{
+tool: “…”,
+input: {…}
+}
+
+ale rzeczywiste wykonanie musi przejść przez backendowy Tool Registry / Action Gateway / Policy Engine / Persistent Action Runner.
+
+==================================================
+6. ORCHESTRATOR
+
+Zbuduj centralny orchestrator odpowiedzialny za:
+
+* pobranie planu;
+* znalezienie następnego kroku;
+* sprawdzenie zależności;
+* przygotowanie inputu;
+* utworzenie/uruchomienie Action;
+* oczekiwanie na wynik;
+* zapisanie wyniku;
+* przejście do następnego kroku;
+* obsługę retry;
+* obsługę failure;
+* obsługę WAITING_HUMAN;
+* zakończenie planu;
+* uruchomienie final synthesis.
+
+Orchestrator NIE powinien implementować logiki konkretnych narzędzi.
+
+==================================================
+7. WYKORZYSTAJ ISTNIEJĄCY ACTION RUNNER
+
+Nie twórz drugiego systemu retry/lease/idempotency.
+
+Wykorzystaj istniejący:
+
+* Persistent Action Runner;
+* Action Gateway;
+* Policy Engine;
+* lease;
+* fencing;
+* retry;
+* idempotency;
+* Evidence;
+* verification;
+* Human Gateway.
+
+Plan ma być warstwą nadrzędną nad istniejącym Action Runnerem.
+
+Relacja powinna być logicznie:
+
+PLAN
+├── STEP 1
+│    └── ACTION
+├── STEP 2
+│    └── ACTION
+└── STEP 3
+└── ACTION
+
+Action Runner odpowiada za niezawodne wykonanie pojedynczej Action.
+
+Task Orchestrator odpowiada za kolejność i zależności między krokami.
+
+==================================================
+8. CRASH / RESTART RECOVERY
+
+To jest krytyczne funkcjonalnie.
+
+Po restarcie procesu:
+
+* plan ma zostać odnaleziony;
+* ukończone kroki nie mogą zostać wykonane ponownie;
+* wykonywany wcześniej krok musi zostać odzyskany zgodnie z istniejącym mechanizmem Action Runnera;
+* następny krok ma zostać uruchomiony dopiero po potwierdzeniu wyniku poprzedniego;
+* plan ma kontynuować pracę od właściwego miejsca.
+
+Nie twórz własnego mechanizmu recovery konkurencyjnego wobec istniejącego runnera.
+
+==================================================
+9. FAILURE / RETRY
+
+Zdefiniuj zachowanie:
+
+STEP SUCCESS
+→ następny krok
+
+STEP RETRYABLE FAILURE
+→ istniejący retry Action Runnera
+
+STEP FINAL FAILURE
+→ FAILED plan albo jawna strategia określona przez plan
+
+STEP HUMAN REQUIRED
+→ WAITING_HUMAN
+→ Human Gateway
+→ po decyzji kontynuacja albo zakończenie
+
+Nie ukrywaj błędów.
+
+==================================================
+10. FINAL SYNTHESIS
+
+Po zakończeniu wszystkich wymaganych kroków agent ma wygenerować finalną odpowiedź użytkownikowi.
+
+Final synthesizer powinien otrzymać:
+
+* pierwotne żądanie;
+* wyniki wykonanych kroków;
+* istotny lokalny MemoryContext;
+* informacje o ewentualnych decyzjach człowieka.
+
+Model ma przygotować finalną odpowiedź, ale nie może podczas final synthesis wykonywać nieautoryzowanych narzędzi.
+
+==================================================
+11. PIERWSZY PRAWDZIWY WORKFLOW
+
+Musisz doprowadzić do działania rzeczywisty przykład wieloetapowy.
+
+Przykładowe żądanie:
+
+„Znajdź mi najlepszy lot z Warszawy do Barcelony 18 września dla 2 osób i podsumuj najlepsze opcje.”
+
+Plan powinien mieć minimum dwa kroki logiczne.
+
+Przykład:
+
+STEP 1
+flights.search
+
+STEP 2
+analysis/final synthesis wykorzystujący wynik STEP 1
+
+Nie musi jeszcze istnieć osobny zewnętrzny tool „analysis”, jeżeli architektura lepiej rozdziela analizę od narzędzi. Ważne jest, żeby wynik pierwszego kroku rzeczywiście został przekazany do kolejnego etapu i wpłynął na finalny rezultat.
+
+==================================================
+12. NIE DODAWAJ JESZCZE HOTELS/TRains/CALENDAR
+
+Na tym etapie nie implementuj wielu nowych zewnętrznych integracji.
+
+Najpierw doprowadź do pełnego działania:
+
+* Tool Registry;
+* Planner;
+* Persistent Plan;
+* Persistent Steps;
+* Orchestrator;
+* Step dependencies;
+* Action integration;
+* recovery;
+* final synthesis.
+
+Dopiero potem kolejne etapy będą mogły dodawać nowe narzędzia.
+
+==================================================
+13. UI
+
+Dodaj minimalny, ale realny status planu w interfejsie.
+
+Użytkownik powinien móc zobaczyć np.:
+
+PLANOWANIE
+↓
+WYKONYWANIE KROKU 1
+↓
+KROK 1 ZAKOŃCZONY
+↓
+WYKONYWANIE KROKU 2
+↓
+ZAKOŃCZONE
+↓
+ODPOWIEDŹ
+
+Nie przebudowuj całego UI.
+
+Wykorzystaj istniejący system statusów/toolResults tam, gdzie ma to sens.
+
+==================================================
+14. TESTY
+
+Dodaj testy funkcjonalne obejmujące minimum:
+
+1. Utworzenie planu z dwoma krokami.
+2. Poprawną kolejność kroków.
+3. Przekazanie wyniku STEP 1 do STEP 2.
+4. Nieuruchomienie STEP 2 przed zakończeniem STEP 1.
+5. Retry kroku.
+6. Failure kroku.
+7. WAITING_HUMAN.
+8. Kontynuację po decyzji człowieka.
+9. Restart/recovery.
+10. Brak ponownego wykonania ukończonego kroku.
+11. Nieznane narzędzie odrzucane.
+12. Nieprawidłowy input narzędzia odrzucany.
+13. Planner nie może ominąć Action Gateway.
+14. Istniejące wyszukiwanie lotów nadal działa.
+15. Istniejący prosty chat nadal działa.
+
+Nie powtarzaj całego wcześniejszego suite bezpieczeństwa bez potrzeby.
+
+==================================================
+15. KRYTERIUM ARCHITEKTONICZNE
+
+Po ukończeniu tego etapu powinno być możliwe dodanie nowego narzędzia poprzez:
+
+1. implementację executora;
+2. dodanie definicji do Tool Registry;
+3. określenie schema input/output;
+4. określenie wymaganej polityki.
+
+Orchestrator nie powinien wymagać przepisywania.
+
+==================================================
+16. NIE WPROWADZAJ TERAZ AUTH
+
+Authentication/ownership jest ważnym późniejszym etapem, ale nie blokuj nim obecnego budowania orchestratora.
+
+Zaprojektuj owner/user scope w modelach i interfejsach tak, aby późniejsze auth można było dodać bez migracji całej architektury, ale nie buduj teraz pełnego systemu kont.
+
+==================================================
+17. ZASADA NADRZĘDNA
+
+Nie twórz „demo orchestratora”, który tylko udaje wykonywanie kroków.
+
+Plan ma być rzeczywiście zapisany w PostgreSQL.
+
+Kroki mają być rzeczywiście zapisane w PostgreSQL.
+
+Action ma być rzeczywiście wykonywana przez istniejący Action Runner.
+
+Wynik ma być rzeczywiście zapisany.
+
+Kolejny krok ma rzeczywiście korzystać z wyniku poprzedniego.
+
+Restart ma rzeczywiście odzyskiwać stan.
+
+Finalna odpowiedź ma rzeczywiście wynikać z wykonania planu.
+
+==================================================
+18. PO IMPLEMENTACJI
+
+Uruchom:
+
+* testy dotyczące orchestratora;
+* istniejące testy regresyjne;
+* typecheck workspace;
+* git diff –check.
+
+Następnie wykonaj krótki functional smoke test rzeczywistego workflow wieloetapowego.
+
+Nie wykonuj pełnego ponownego audytu bezpieczeństwa.
+
+==================================================
+FORMAT RAPORTU KOŃCOWEGO
+
+Odpowiedz:
+
+1. STATUS: PASS / PARTIAL / BLOCKED
+2. Co zostało zbudowane.
+3. Jak wygląda aktualny workflow.
+4. Jakie modele/tabele zostały dodane.
+5. Jak działa Tool Registry.
+6. Jak działa Planner.
+7. Jak działa Orchestrator.
+8. Jak działa recovery.
+9. Jak działa przekazywanie wyników między krokami.
+10. Jaki rzeczywisty wieloetapowy workflow został uruchomiony.
+11. Wyniki testów.
+12. Co nadal jest ograniczeniem.
+13. Jeden najlepszy następny etap budowy.
+
+Najważniejsze:
+
+BUDUJ, NIE TYLKO OPISUJ.
+
+CODE CHANGED: YES
+TESTS CHANGED: YES, jeśli są potrzebne
+CONFIG CHANGED: tylko jeśli konieczne
