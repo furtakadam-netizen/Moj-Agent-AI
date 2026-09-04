@@ -852,12 +852,16 @@ export function evaluateResearchState(
 
 const selectResearchSlot = (
   state: ResearchStateSummary,
-): ResearchSlotState | undefined =>
-  state.slots.find(
+): ResearchSlotState | undefined => {
+  const available = state.slots.filter(
     (slot) =>
       slot.status !== "CONFIRMED" &&
       slot.attempts < MAX_RESEARCH_SLOT_ATTEMPTS,
   );
+  const priority = (status: ResearchSlotStatus) =>
+    status === "MISSING" ? 0 : status === "PARTIAL" ? 1 : 2;
+  return available.sort((left, right) => priority(left.status) - priority(right.status))[0];
+};
 
 const researchSubjectTerms = (
   request: string,
@@ -890,6 +894,54 @@ const researchSubjectTerms = (
     .slice(0, 6);
 };
 
+const currentResearchCandidate = (
+  context: ModelDecisionContext,
+): string | undefined => {
+  const evidence = [
+    context.originalRequest,
+    ...context.stepResults
+      .filter((step) => step.toolName === "web.fetch")
+      .flatMap((step) => {
+        const result = asResultRecord(step.result);
+        return [result?.title, result?.url, result?.text];
+      }),
+    ...context.stepResults.flatMap((step) =>
+      webSearchResults(step).flatMap((result) => [
+        result.title,
+        result.url,
+        result.snippet,
+      ]),
+    ),
+  ];
+  for (const item of evidence) {
+    if (typeof item !== "string") continue;
+    const match = item.match(PRODUCT_MODEL_PATTERN);
+    if (match?.[0]) return match[0].trim();
+  }
+  return undefined;
+};
+
+const targetedRequirementTerms = (
+  definition: ResearchSlotDefinition,
+): string[] => {
+  if (definition.id.startsWith("pricing:")) {
+    return ["price", "cena", "store", ...(definition.market?.queryTerms ?? [])];
+  }
+  if (definition.id.startsWith("availability:")) {
+    return [
+      "availability",
+      "available",
+      "dostępny",
+      "store",
+      ...(definition.market?.queryTerms ?? []),
+    ];
+  }
+  if (definition.id === "candidate_evidence") {
+    return ["specific model", "product page", "official", "specifications", "price"];
+  }
+  return definition.queryTerms;
+};
+
 const followUpResearchQuery = (
   context: ModelDecisionContext,
   slot: ResearchSlotState,
@@ -899,13 +951,18 @@ const followUpResearchQuery = (
   );
   if (!definition) return undefined;
   const used = allUsedQueryHashes(context);
-  const variants = ["official", "independent", "guide"];
-  for (const variant of variants) {
-    const rawQuery = [
-      ...researchSubjectTerms(context.originalRequest, definition.market),
-      ...definition.queryTerms,
-      variant,
-    ].join(" ");
+  const candidate = currentResearchCandidate(context);
+  const subject = researchSubjectTerms(context.originalRequest, definition.market);
+  const requirementTerms = targetedRequirementTerms(definition);
+  const candidateTerms = candidate ? [candidate] : [];
+  const variants = [
+    [...subject, ...candidateTerms, ...requirementTerms, "official"],
+    [...subject, ...candidateTerms, ...requirementTerms, "store"],
+    [...subject, ...candidateTerms, ...requirementTerms, "product page"],
+    [...subject, ...candidateTerms, ...requirementTerms, "independent"],
+  ];
+  for (const terms of variants) {
+    const rawQuery = terms.join(" ");
     const query = normalizeSearchQuery(rawQuery).slice(0, 200);
     if (query && !used.has(queryHash(query))) return query;
   }
@@ -916,7 +973,13 @@ export const nextAutonomousResearchQuery = (
   context: ModelDecisionContext,
 ): string | undefined => {
   const state = evaluateResearchState(context);
-  if (state.stopReason) return undefined;
+  if (
+    state.stopReason &&
+    state.stopReason !== "stagnation" &&
+    state.stopReason !== "no_new_queries"
+  ) {
+    return undefined;
+  }
   const slot = selectResearchSlot(state);
   return slot ? followUpResearchQuery(context, slot) : undefined;
 };
@@ -1030,7 +1093,11 @@ const deterministicDecision = (
       (!latestFetch || latestSearch!.sequence > latestFetch.sequence);
     const slot = selectResearchSlot(state);
     const source = slot ? nextUnfetchedWebSource(context, slot) : undefined;
-    if (source && latestSearchNeedsFetch) {
+    if (
+      source &&
+      latestSearchNeedsFetch &&
+      state.totalActions < MAX_RESEARCH_ACTIONS
+    ) {
       return {
         decision: "tool_call",
         tool: "web.fetch",
@@ -1047,6 +1114,20 @@ const deterministicDecision = (
         next: "stop",
       };
     }
+    const targetedQuery = slot ? followUpResearchQuery(context, slot) : undefined;
+    if (targetedQuery && state.stopReason === "stagnation") {
+      return {
+        decision: "tool_call",
+        tool: "web.search",
+        input: {
+          query: targetedQuery,
+          maxResults: 8,
+        },
+        reason:
+          "TARGETED_RECOVERY_AVAILABLE: kieruję kolejne działanie bezpośrednio na brakujący lub częściowy requirement.",
+        next: "continue",
+      };
+    }
     if (state.stopReason) {
       return {
         decision: "final",
@@ -1056,7 +1137,7 @@ const deterministicDecision = (
       };
     }
     if (slot) {
-      const query = followUpResearchQuery(context, slot);
+      const query = targetedQuery;
       if (query) {
       return {
         decision: "tool_call",

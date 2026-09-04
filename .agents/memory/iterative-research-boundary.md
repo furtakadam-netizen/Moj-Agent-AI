@@ -50,3 +50,9 @@ Prawdziwa interaktywna bariera webowa musi utworzyć trwały `HUMAN_ACTION` z ko
 **Why:** Sam status `WAITING_HUMAN` bez requestu i expected result nie daje człowiekowi wykonalnej czynności ani agentowi stabilnego punktu wznowienia.
 
 **How to apply:** Przekazuj metadane Human Action przez `CorrectionRequiredError`, zapisuj request w Human Gateway i wznawiaj ten sam plan po potwierdzeniu; nie używaj tej ścieżki dla alternatywnych źródeł.
+
+Stagnacja researchu jest prawdziwa dopiero po próbie targeted recovery: najpierw wybierz dostępny `MISSING`, potem `PARTIAL`, z kandydatem i rynkiem w query oraz z deduplikacją hashy.
+
+**Why:** Sama liczba potwierdzonych slotów nie pokazuje, czy pozostało jeszcze sensowne działanie dla jawnie znanego braku.
+
+**How to apply:** Nie zwiększaj budżetu; wykorzystuj istniejące próby i akcje na precyzyjne query. Dopiero brak nowego query/źródła albo wyczerpanie budżetu uzasadnia `STAGNATION`/`PARTIAL_RESULT`.
