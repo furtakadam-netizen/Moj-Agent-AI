@@ -1,0 +1,24 @@
+kind = "mobile"
+previewPath = "/moj-agent-android/"
+title = "Mój Agent AI — Android"
+description = "Minimalny, prywatny klient Android dla Mój Agent AI: bezpiecznie rejestruje urządzenie, utrzymuje heartbeat, pobiera lokalne akcje i wykonuje system_info oraz lokalne powiadomienia."
+version = "1.0.0"
+id = "artifacts/moj-agent-android"
+router = "expo-domain"
+
+[[services]]
+name = "expo"
+ensurePreviewReachable = "/status"
+paths = [ "/moj-agent-android/" ]
+localPort = 23395
+
+[services.development]
+run = "pnpm --filter @workspace/moj-agent-android run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/moj-agent-android", "run", "build" ]
+run = [ "pnpm", "--filter", "@workspace/moj-agent-android", "run", "serve" ]
+
+[services.env]
+PORT = "23395"
+BASE_PATH = "/moj-agent-android/"

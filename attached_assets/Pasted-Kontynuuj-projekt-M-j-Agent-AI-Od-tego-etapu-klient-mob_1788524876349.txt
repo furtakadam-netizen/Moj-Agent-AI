@@ -1,0 +1,204 @@
+Kontynuuj projekt „Mój Agent AI”.
+
+Od tego etapu klient mobilny ma być rozwijany WYŁĄCZNIE pod Androida.
+
+Nie projektuj pod iOS.
+Nie twórz warstwy cross-platform tylko po to, aby zachować zgodność z iOS.
+Priorytetem jest maksymalne wykorzystanie możliwości Androida.
+
+CEL ETAPU
+
+Zbuduj minimalnego klienta Android korzystającego z istniejącego LOCAL AGENT BRIDGE.
+
+Wymagany przepływ:
+
+ANDROID
+→ register device
+→ authenticate
+→ heartbeat
+→ poll action
+→ claim
+→ execute
+→ submit result
+→ Evidence
+→ Orchestrator resumes
+
+Nie przebudowuj serwera, jeśli obecny protokół wystarcza.
+
+TECHNOLOGIA
+
+Wybierz najmniejszą sensowną technologię dla klienta Android.
+
+Preferuj rozwiązanie, które później umożliwi łatwy dostęp do natywnych możliwości Androida.
+
+Nie optymalizuj pod iOS.
+
+Jeżeli React Native / Expo ograniczy przyszły dostęp do Android APIs, wybierz prostą architekturę pozwalającą dodawać natywne moduły Android.
+
+PIERWSZA CAPABILITY
+
+Obowiązkowo zaimplementuj:
+
+local.system_info
+
+Android ma zwracać wyłącznie bezpieczne dane, np.:
+
+platform
+androidVersion
+deviceModel
+architecture
+appVersion
+
+Nie zbieraj:
+
+* IMEI
+* serial number
+* advertising ID
+* kontaktów
+* lokalizacji
+* listy aplikacji
+* sekretów urządzenia
+
+DRUGA CAPABILITY
+
+Jeżeli nie komplikuje to znacząco etapu:
+
+local.notification
+
+Serwer wysyła akcję, Android pokazuje realne lokalne powiadomienie i zwraca wynik.
+
+DEVICE TOKEN
+
+Token urządzenia przechowuj bezpiecznie przez Android Keystore lub równoważny secure storage.
+
+Nie zapisuj go:
+
+* w logach
+* w zwykłym pliku
+* w plain-text preferences
+* w Evidence
+
+Po restarcie aplikacja powinna rozpoznać wcześniej zarejestrowane urządzenie.
+
+SERVER URL
+
+URL serwera ma być konfigurowalny.
+
+Nie hardkoduj localhost.
+
+Przygotuj prostą konfigurację serwera dla developmentu i późniejszej produkcji.
+
+POLLING
+
+Na tym etapie użyj prostego pollingu.
+
+Nie buduj jeszcze:
+
+* WebSocket
+* Firebase Cloud Messaging
+* background always-on service
+* własnego push systemu
+
+Najpierw sprawdź działanie całej ścieżki.
+
+MINIMALNE UI
+
+Tylko:
+
+Device name
+Connection status
+Server URL
+Last heartbeat
+Registered capabilities
+Last action
+
+Opcjonalnie:
+
+Reconnect
+
+Nie buduj:
+
+* chatu
+* pamięci
+* ustawień użytkownika
+* dużego dashboardu
+
+REALNY TEST
+
+Nie wystarczy test jednostkowy klienta.
+
+Przygotuj aplikację tak, aby można ją było uruchomić na fizycznym telefonie Android.
+
+Wykonaj maksymalnie jeden potrzebny test techniczny w środowisku Replit.
+
+Nie uruchamiaj szerokiego audytu.
+
+Nie używaj OpenAI.
+
+Controlled provider wystarczy.
+
+Jeśli dojdziesz do momentu, w którym konieczna jest fizyczna instalacja aplikacji na telefonie użytkownika, zakończ etap komunikatem:
+
+HUMAN ACTION REQUIRED
+Co masz zrobić:
+[...]
+Co powinieneś zobaczyć:
+[...]
+Co masz mi przesłać po wykonaniu:
+[...]
+
+NIE IMPLEMENTUJ JESZCZE
+
+* SMS
+* calls
+* contacts
+* calendar
+* accessibility service
+* location
+* microphone
+* camera
+* arbitrary shell
+* pełnego filesystemu
+* automatyzacji innych aplikacji
+* lokalnej pamięci długoterminowej
+
+KRYTERIUM UKOŃCZENIA
+
+Klient Android potrafi:
+
+REGISTER
+AUTHENTICATE
+HEARTBEAT
+POLL
+CLAIM
+EXECUTE local.system_info
+SUBMIT RESULT
+
+i współpracuje z istniejącym:
+
+Policy Engine
+Action Gateway
+Persistent Runner
+Evidence
+Orchestrator
+
+RAPORT
+
+Po zakończeniu podaj:
+
+1. gdzie znajduje się kod Androida;
+2. jakiej technologii użyłeś;
+3. jak przechowujesz device token;
+4. jak konfiguruje się server URL;
+5. jak działa polling;
+6. jakie capabilities reklamuje telefon;
+7. czy local.system_info działa;
+8. czy local.notification działa;
+9. czy aplikację można już zainstalować na fizycznym Androidzie;
+10. jaka akcja użytkownika jest teraz potrzebna;
+11. jaka NOWA realna możliwość dostał agent.
+
+Nie proponuj kolejnego audytu.
+
+Najważniejszy cel tego etapu:
+doprowadzić do pierwszej prawdziwej komunikacji między „Mój Agent AI” a fizycznym telefonem Android.
