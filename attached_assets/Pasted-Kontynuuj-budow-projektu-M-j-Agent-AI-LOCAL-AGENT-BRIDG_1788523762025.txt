@@ -1,0 +1,265 @@
+Kontynuuj budowę projektu „Mój Agent AI”.
+
+LOCAL AGENT BRIDGE jest ukończony i potwierdzony realnym testem. Nie wykonuj teraz kolejnego audytu bridge’a ani osobnego etapu testowania offline queue / expired claims, chyba że konkretna nowa funkcja ujawni błąd.
+
+CEL ETAPU: PIERWSZE PRAKTYCZNE LOCAL CAPABILITIES
+
+Most SERVER ↔ LOCAL DEVICE już działa. Teraz agent ma dostać pierwsze realne „ręce” na urządzeniu.
+
+Rozszerz istniejącego klienta lokalnego o bezpieczne, użyteczne capabilities.
+
+Dodaj:
+
+local.files.list
+local.files.read
+local.files.write
+local.clipboard.read
+local.clipboard.write
+local.notification
+
+1. Pliki — tylko kontrolowany katalog
+
+NIE dawaj agentowi dostępu do całego filesystemu.
+
+Klient lokalny ma mieć jawnie skonfigurowany katalog roboczy, np.:
+
+AGENT_LOCAL_ROOT
+
+Wszystkie operacje plikowe muszą być ograniczone wyłącznie do tego katalogu.
+
+local.files.list
+
+Wejście:
+
+path?
+
+Wynik minimum:
+
+name
+relativePath
+type
+size
+modifiedAt
+
+local.files.read
+
+Wejście:
+
+path
+
+Pierwsza wersja może obsługiwać pliki tekstowe.
+
+Wynik:
+
+path
+content
+size
+
+Dodaj rozsądny limit rozmiaru.
+
+local.files.write
+
+Wejście:
+
+path
+content
+mode?
+
+Obsłuż minimum:
+
+create
+overwrite
+
+Ta capability ma skutki uboczne, więc:
+
+local.files.write → HUMAN_APPROVAL
+
+Nie pozwalaj na path traversal:
+
+../
+
+ani symlink escape poza AGENT_LOCAL_ROOT.
+
+2. Clipboard
+
+Dodaj:
+
+local.clipboard.read
+local.clipboard.write
+
+Jeżeli system/środowisko klienta nie pozwala na clipboard bez dodatkowych zależności, użyj minimalnej wieloplatformowej biblioteki lub jasno ogranicz capability do obsługiwanych platform.
+
+Polityka:
+
+local.clipboard.read → ALLOW
+local.clipboard.write → HUMAN_APPROVAL
+
+Nie loguj pełnej zawartości clipboardu.
+
+Evidence może zawierać hash, rozmiar i status.
+
+3. Notification
+
+Dodaj:
+
+local.notification
+
+Wejście:
+
+title
+message
+
+Ma wyświetlić rzeczywiste powiadomienie systemowe na urządzeniu, jeśli platforma to obsługuje.
+
+Polityka:
+
+local.notification → ALLOW
+
+Nie buduj jeszcze pełnego systemu push notifications.
+
+To ma być lokalna capability wykonywana przez obecnego klienta.
+
+4. Integracja
+
+Wszystkie nowe capabilities mają korzystać z obecnego przepływu:
+
+Orchestrator
+→ Policy Engine
+→ Action Gateway
+→ LOCAL_ACTION
+→ WAITING_LOCAL
+→ local client
+→ result
+→ Evidence
+→ Orchestrator
+
+Nie twórz osobnej ścieżki wykonywania.
+
+5. Bezpieczeństwo lokalnego urządzenia
+
+Bezwzględnie:
+
+* brak arbitrary shell;
+* brak wykonywania komend przekazanych przez serwer;
+* brak dostępu poza skonfigurowanym katalogiem;
+* brak odczytu sekretów środowiskowych;
+* brak dostępu do SSH keys, browser profiles, password stores itp.;
+* żadnego automatycznego rozszerzania capabilities.
+
+Klient wykonuje wyłącznie jawnie zaimplementowane capability handlers.
+
+6. Capability advertisement
+
+Urządzenie ma zgłaszać do serwera tylko capabilities, które rzeczywiście obsługuje.
+
+Przykład:
+
+local.echo
+local.system_info
+local.files.list
+local.files.read
+local.files.write
+local.clipboard.read
+local.clipboard.write
+local.notification
+
+Orchestrator nie może kierować capability do urządzenia, które jej nie zadeklarowało.
+
+7. Human Approval
+
+Wykorzystaj istniejący mechanizm approval.
+
+Minimum:
+
+local.files.list → ALLOW
+local.files.read → ALLOW
+local.files.write → HUMAN_APPROVAL
+local.clipboard.read → ALLOW
+local.clipboard.write → HUMAN_APPROVAL
+local.notification → ALLOW
+
+Nie twórz nowego systemu approval.
+
+8. Test praktyczny
+
+Nie rób kolejnego pełnego audytu.
+
+Uruchom jeden rzeczywisty klient lokalny i pokaż jeden praktyczny przepływ:
+
+utwórz plik testowy w AGENT_LOCAL_ROOT
+→ local.files.list
+→ local.files.read
+→ wynik do Orchestratora
+
+oraz kontrolowanie:
+
+local.files.write
+→ HUMAN_APPROVAL
+→ zapis
+→ ponowny read
+→ potwierdzenie zawartości
+
+Jeżeli środowisko pozwala, wykonaj też jedno realne:
+
+local.notification
+
+Nie używaj OpenAI do tych testów. Controlled provider wystarczy.
+
+9. Przygotowanie pod telefon
+
+Nie buduj jeszcze pełnej aplikacji Android.
+
+Ale nie uzależniaj protokołu ani capability definitions od Node.js.
+
+Warstwa:
+
+SERVER PROTOCOL
+
+ma pozostać neutralna, aby w następnym etapie można było podłączyć klienta Android bez zmian w API serwera.
+
+NIE RÓB
+
+Nie implementuj teraz:
+
+* shell execution;
+* SMS;
+* telefonowania;
+* bankowości;
+* accessibility automation;
+* pełnego Android UI;
+* Gmail;
+* kolejnego frameworka;
+* kolejnego audytu bezpieczeństwa.
+
+KRYTERIUM UKOŃCZENIA
+
+Agent ma rzeczywiście potrafić przez LOCAL AGENT BRIDGE:
+
+LIST FILES
+READ FILE
+WRITE FILE po approval
+READ CLIPBOARD
+WRITE CLIPBOARD po approval
+SHOW NOTIFICATION
+
+na realnym lokalnym kliencie, w zakresie obsługiwanym przez jego platformę.
+
+RAPORT
+
+Po ukończeniu podaj krótko:
+
+1. zmienione pliki;
+2. nowe capabilities;
+3. sposób izolacji AGENT_LOCAL_ROOT;
+4. zabezpieczenie przed path traversal/symlink escape;
+5. które akcje wymagają approval;
+6. jak działa clipboard;
+7. jak działa notification;
+8. jaki REAL test wykonałeś;
+9. które capabilities faktycznie działały na kliencie;
+10. jaką nową realną możliwość dostał agent;
+11. czy protokół jest gotowy pod klienta Android;
+12. jaki najmniejszy następny krok pozwoli uruchomić naszego lokalnego agenta na telefonie Android.
+
+Nie proponuj jako następnego etapu audytu bridge’a.
+Priorytet: praktyczne możliwości agenta.
