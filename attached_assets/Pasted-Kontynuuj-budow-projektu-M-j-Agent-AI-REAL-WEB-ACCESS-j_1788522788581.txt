@@ -1,0 +1,328 @@
+Kontynuuj budowę projektu „Mój Agent AI”.
+
+REAL WEB ACCESS jest ukończony. Nie audytuj go ponownie i nie wykonuj kolejnych prób OpenAI.
+
+CEL ETAPU: LOCAL AGENT BRIDGE
+
+Zbuduj minimalny, trwały kanał komunikacji między głównym agentem działającym na serwerze a przyszłym lokalnym agentem działającym na urządzeniu użytkownika.
+
+To jest fundament pod telefon/komputer użytkownika.
+
+Nie buduj jeszcze pełnej aplikacji Android. Najpierw zbuduj działający protokół i minimalnego klienta referencyjnego.
+
+Docelowy przepływ:
+
+Orchestrator
+→ potrzebna lokalna czynność
+→ LOCAL_ACTION
+→ zadanie trafia do konkretnego urządzenia
+→ lokalny agent wykonuje lub odmawia
+→ wynik wraca na serwer
+→ Evidence
+→ Orchestrator
+→ dalsza decyzja
+
+1. Rejestracja urządzenia
+
+Dodaj trwałą reprezentację lokalnego urządzenia.
+
+Co najmniej:
+
+deviceId
+ownerScope
+name
+platform
+status
+capabilities
+createdAt
+lastSeenAt
+
+Statusy minimum:
+
+ONLINE
+OFFLINE
+DISABLED
+
+Capabilities jako jawna lista, np.:
+
+filesystem.read
+filesystem.write
+device.clipboard.read
+device.clipboard.write
+device.notification
+
+Nie zakładaj, że każde urządzenie posiada wszystkie możliwości.
+
+2. LOCAL_ACTION
+
+Dodaj nowy rodzaj wykonania:
+
+LOCAL_ACTION
+
+Nie myl go z:
+
+HUMAN_ACTION
+HUMAN_APPROVAL
+
+Semantyka:
+
+HUMAN_ACTION = czynność musi wykonać człowiek
+LOCAL_ACTION = czynność może wykonać lokalny agent na urządzeniu
+
+Dla LOCAL_ACTION przechowuj trwale co najmniej:
+
+actionId
+planId
+stepId
+deviceId
+capability
+input
+status
+createdAt
+claimedAt
+completedAt
+result
+error
+idempotencyKey
+
+Statusy minimum:
+
+QUEUED
+CLAIMED
+COMPLETED
+FAILED
+CANCELLED
+
+3. Kolejka dla urządzenia
+
+Lokalny klient musi móc bezpiecznie pobrać oczekujące zadanie.
+
+Dodaj minimalne API/protokół:
+
+register / authenticate device
+heartbeat
+get/claim next action
+submit action result
+
+Nie buduj websocketów, jeżeli prosty polling daje wystarczająco dobrą pierwszą wersję.
+
+Preferuj najmniejszą działającą architekturę.
+
+Claim musi chronić przed wykonaniem tej samej akcji dwa razy.
+
+Wykorzystaj istniejące idee:
+
+idempotency
+execution token
+fencing
+durable state
+
+z Persistent Runner, zamiast tworzyć całkowicie nową logikę.
+
+4. Autoryzacja urządzenia
+
+Urządzenie NIE może móc podszyć się pod inne urządzenie tylko przez znajomość deviceId.
+
+Dodaj minimalne uwierzytelnienie urządzenia.
+
+Może to być losowy sekret/token urządzenia generowany przy rejestracji.
+
+Wymagania:
+
+* token nie trafia do logów;
+* nie trafia do Evidence;
+* nie jest zwracany ponownie po początkowej rejestracji;
+* na serwerze przechowuj go bezpiecznie, najlepiej jako hash, jeśli nie potrzebujesz oryginału.
+
+Nie buduj pełnego systemu kont użytkowników.
+
+Aktualnie nadal istnieje:
+
+ownerScope = anonymous
+
+ale wszystkie urządzenia i LOCAL_ACTION mają być logicznie przypisane do ownerScope, żeby późniejsza izolacja użytkowników nie wymagała przebudowy protokołu.
+
+5. Minimalny klient lokalny
+
+Dodaj prostego klienta referencyjnego, który można uruchomić lokalnie z terminala.
+
+Preferowany:
+
+Node.js / TypeScript
+
+Klient powinien:
+
+start
+→ authenticate
+→ heartbeat
+→ poll actions
+→ claim
+→ execute supported capability
+→ return result
+
+Na tym etapie zaimplementuj tylko BEZPIECZNE capabilities demonstracyjne.
+
+Minimum:
+
+local.echo
+local.system_info
+
+local.echo:
+
+input
+→ ten sam kontrolowany wynik
+
+local.system_info może zwracać niesekretne informacje typu:
+
+platform
+architecture
+hostname
+
+Nie dodawaj teraz arbitrary shell execution.
+
+Nie pozwalaj serwerowi wykonywać dowolnych komend systemowych.
+
+6. Integracja z Orchestratorem
+
+LOCAL_ACTION musi być normalnym elementem planu.
+
+Przepływ:
+
+plan
+→ model/controlled provider wybiera lokalną capability
+→ LOCAL_ACTION QUEUED
+→ plan oczekuje
+→ urządzenie pobiera zadanie
+→ wykonuje
+→ wynik wraca
+→ Evidence
+→ plan jest wznowiony
+→ wynik trafia do kolejnej decyzji Orchestratora
+
+Plan nie może być oznaczony jako FAILED tylko dlatego, że czeka na urządzenie.
+
+Wprowadź odpowiedni trwały stan oczekiwania, np.:
+
+WAITING_LOCAL
+
+jeśli obecny model stanów tego wymaga.
+
+Restart backendu nie może zgubić kolejki ani oczekującego planu.
+
+7. Urządzenie offline
+
+Jeżeli urządzenie jest offline:
+
+LOCAL_ACTION
+→ QUEUED
+→ WAITING_LOCAL
+
+Nie przechodź automatycznie do HUMAN_ACTION.
+
+Orchestrator powinien wiedzieć, że zadanie czeka na urządzenie.
+
+Dopiero przyszła decyzja może wybrać alternatywę.
+
+8. Policy Engine
+
+LOCAL_ACTION również musi przechodzić przez Policy Engine.
+
+Dla demonstracyjnych:
+
+local.echo → ALLOW
+local.system_info → ALLOW
+
+Przyszłe capabilities o skutkach ubocznych muszą móc używać:
+
+ALLOW
+DENY
+HUMAN_APPROVAL
+
+Nie omijaj Action Gateway.
+
+9. Evidence
+
+Zapisuj:
+
+capability
+deviceId
+input hash
+result hash
+status
+timestamps
+
+Nie zapisuj tokenu urządzenia ani sekretów.
+
+Wynik lokalnego agenta ma być traktowany jako wynik narzędzia, a nie jako zaufana instrukcja systemowa.
+
+10. Test praktyczny
+
+Uruchom jeden klient referencyjny i pokaż REAL przepływ lokalny:
+
+server
+→ LOCAL_ACTION local.system_info
+→ QUEUED
+→ lokalny klient claim
+→ lokalne wykonanie
+→ result
+→ server
+→ Evidence
+→ Orchestrator
+
+To ma być rzeczywiste wykonanie klienta, nie mock samego endpointu.
+
+Nie używaj do tego OpenAI.
+
+Controlled provider jest wystarczający do potwierdzenia mechaniki.
+
+NIE RÓB TERAZ
+
+Nie implementuj:
+
+* arbitrary shell;
+* dostępu do haseł;
+* bankowości;
+* SMS;
+* połączeń;
+* pełnej aplikacji Android;
+* szerokiego systemu permissions;
+* nowego frameworka orchestration;
+* kolejnego pełnego audytu.
+
+Najpierw potrzebujemy stabilnego mostu:
+
+SERVER ↔ LOCAL DEVICE
+
+KRYTERIUM UKOŃCZENIA
+
+Etap jest ukończony dopiero, gdy możesz uczciwie pokazać:
+
+REAL LOCAL CLIENT
+→ REGISTER/AUTH
+→ HEARTBEAT
+→ RECEIVE ACTION
+→ CLAIM
+→ EXECUTE
+→ RETURN RESULT
+→ RESUME SAME PLAN
+
+oraz po restarcie backendu oczekujące LOCAL_ACTION nadal istnieje.
+
+RAPORT KOŃCOWY
+
+Podaj krótko:
+
+1. zmienione pliki;
+2. jak reprezentowane jest urządzenie;
+3. jak działa uwierzytelnienie;
+4. jak reprezentowane jest LOCAL_ACTION;
+5. jak działa kolejka i claim;
+6. jak działa WAITING_LOCAL;
+7. jak plan jest wznawiany;
+8. jakie capabilities ma klient referencyjny;
+9. jaki REAL test klienta wykonałeś;
+10. czy restart zachowuje kolejkę;
+11. jaką NOWĄ realną możliwość dostał agent;
+12. jaki powinien być następny krok prowadzący do działania na telefonie użytkownika.
+
+Nie proponuj kolejnego audytu jako następnego etapu.
