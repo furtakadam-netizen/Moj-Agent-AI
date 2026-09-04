@@ -5,6 +5,20 @@ import {
   type FlightSearchResponse,
 } from "@workspace/api-zod";
 import { searchFlightOffers } from "../flights/amadeus";
+import {
+  HotelSearchResponse,
+  SearchHotelsInput,
+  searchHotels,
+  type HotelSearchInput,
+  type HotelSearchResponse as HotelSearchResult,
+} from "../hotels/provider";
+import {
+  SearchTransportInput,
+  TransportSearchResponse,
+  searchTransport,
+  type TransportSearchInput,
+  type TransportSearchResponse as TransportSearchResult,
+} from "../transport/provider";
 
 export interface ToolExecutionContext {
   idempotencyKey: string;
@@ -59,8 +73,52 @@ const flightsSearch: RegisteredTool<
   execute: (input) => searchFlightOffers(input),
 };
 
+const hotelsSearch: RegisteredTool<
+  HotelSearchInput,
+  HotelSearchResult
+> = {
+  name: "hotels.search",
+  description:
+    "Wyszukuje i porównuje noclegi w miejscu docelowym dla podanego zakresu dat.",
+  inputDescription:
+    "destination is a city or airport code; checkIn and checkOut are ISO dates; adults and rooms are positive integers.",
+  outputDescription:
+    "Hotel options with nightly and total prices, rating, area and explicit LIVE or DEMO source.",
+  limitations: ["Search only; does not book or reserve a hotel."],
+  exposeToModel: true,
+  inputSchema: SearchHotelsInput,
+  outputSchema: HotelSearchResponse,
+  requiresHumanGateway: false,
+  idempotent: true,
+  policyAction: "hotels.search",
+  execute: (input) => searchHotels(input),
+};
+
+const transportSearch: RegisteredTool<
+  TransportSearchInput,
+  TransportSearchResult
+> = {
+  name: "transport.search",
+  description:
+    "Wyszukuje warianty dotarcia między punktem początkowym i docelowym.",
+  inputDescription:
+    "origin, destination and date are required; time is HH:mm when known; passengers is a positive integer; mode is airport_transfer, public_transport, taxi, shuttle or any.",
+  outputDescription:
+    "Transport options with mode, route, duration, price and explicit LIVE or DEMO source.",
+  limitations: ["Search only; does not buy tickets or order a vehicle."],
+  exposeToModel: true,
+  inputSchema: SearchTransportInput,
+  outputSchema: TransportSearchResponse,
+  requiresHumanGateway: false,
+  idempotent: true,
+  policyAction: "transport.search",
+  execute: (input) => searchTransport(input),
+};
+
 const tools = new Map<string, RegisteredTool<unknown, unknown>>([
   [flightsSearch.name, flightsSearch as RegisteredTool<unknown, unknown>],
+  [hotelsSearch.name, hotelsSearch as RegisteredTool<unknown, unknown>],
+  [transportSearch.name, transportSearch as RegisteredTool<unknown, unknown>],
 ]);
 
 export function getRegisteredTool(
@@ -102,7 +160,7 @@ export function listRegisteredTools(): Array<
       policyAction,
       idempotent: idempotent === true,
     }),
-  ).filter((tool) => tools.get(tool.name)?.exposeToModel !== false);
+  ).filter((tool) => tools.get(tool.name)?.exposeToModel === true);
 }
 
 export function registerToolForTests(

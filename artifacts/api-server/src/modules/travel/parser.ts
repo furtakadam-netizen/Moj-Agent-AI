@@ -122,6 +122,48 @@ export function parseFlightRequest(message: string): FlightSearchInput | undefin
   return { origin, destination, departureDate, adults };
 }
 
+export interface TripSearchInput {
+  origin: string;
+  destination: string;
+  departureDate: Date;
+  adults: number;
+}
+
+function findKnownCity(message: string): string | undefined {
+  const entries = Object.entries(CITY_CODES).sort(
+    ([left], [right]) => right.length - left.length,
+  );
+  const found = entries.find(([name]) => {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`(?:^|\\s)${escaped}(?:$|\\s|[,.!?])`, "i").test(message);
+  });
+  return found?.[1];
+}
+
+export function parseTripRequest(message: string): TripSearchInput | undefined {
+  const flight = parseFlightRequest(message);
+  if (flight) return flight;
+  const departureDate = parseDate(message);
+  const cityMatch = message.match(
+    /\b(?:do|na)\s+([A-Za-zĄąĆćĘęŁłŃńÓóŚśŹźŻż ]+?)(?=\s+(?:na|od|dla|w|dnia)\b|[,.!?]|$)/i,
+  );
+  const destination =
+    normalizeCity(cityMatch?.[1] ?? "") ?? findKnownCity(message);
+  const adultsMatch = message.match(
+    /\b(\d+)\s*(?:osób|osoby|pasażer(?:ów|owie)?|dorosłych)\b/i,
+  );
+  const adults = adultsMatch
+    ? Math.min(9, Math.max(1, Number(adultsMatch[1])))
+    : 1;
+  if (!destination || !departureDate) return undefined;
+  return {
+    origin: "WAW",
+    destination,
+    departureDate,
+    adults,
+  };
+}
+
 export function formatDateForUser(date: Date): string {
   return new Intl.DateTimeFormat("pl-PL", {
     day: "2-digit",

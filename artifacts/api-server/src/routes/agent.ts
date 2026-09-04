@@ -38,13 +38,14 @@ router.get("/agent/status", (_req, res) => {
       "Rozumienie poleceń po polsku",
       "Selektywne używanie pamięci lokalnej",
       "Wyszukiwanie ofert lotniczych",
+      "Wyszukiwanie noclegów",
+      "Wyszukiwanie transportu lokalnego",
       "Modułowa architektura narzędzi",
     ],
     tools: [
       { id: "flights.search", label: "Loty", state: "ready" },
-      { id: "hotels.search", label: "Hotele", state: "planned" },
-      { id: "trains.search", label: "Pociągi", state: "planned" },
-      { id: "buses.search", label: "Autobusy", state: "planned" },
+      { id: "hotels.search", label: "Hotele", state: "ready" },
+      { id: "transport.search", label: "Transport", state: "ready" },
       { id: "cars.search", label: "Samochody", state: "planned" },
     ],
   });

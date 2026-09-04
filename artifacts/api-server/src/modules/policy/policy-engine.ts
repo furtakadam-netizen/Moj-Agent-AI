@@ -14,6 +14,8 @@ export type PolicyEvaluation =
 const ACTION_POLICIES: Readonly<Record<string, PolicyDecision>> = {
   "agent.message": "allow",
   "flights.search": "allow",
+  "hotels.search": "allow",
+  "transport.search": "allow",
   "plan.synthesis": "allow",
   "plan.decision": "allow",
   "plan.human.review": "allow",

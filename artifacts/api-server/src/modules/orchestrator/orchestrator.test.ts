@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { after, test } from "node:test";
+import { after, afterEach, test } from "node:test";
 import {
   agentActions,
   agentPlanDecisions,
@@ -35,6 +35,8 @@ import {
   setModelDecisionProviderForTests,
 } from "../ai/provider";
 import {
+  getRegisteredTool,
+  listRegisteredTools,
   registerToolForTests,
   type RegisteredTool,
   type RuntimeSchema,
@@ -105,6 +107,10 @@ after(async () => {
 });
 
 after(() => {
+  setModelDecisionProviderForTests(undefined);
+});
+
+afterEach(() => {
   setModelDecisionProviderForTests(undefined);
 });
 
@@ -523,4 +529,118 @@ test("strict model decision validation rejects unknown tools and malformed input
       }),
     /Unexpected model decision fields/,
   );
+});
+
+test("Tool Registry exposes the complete first travel tool family", () => {
+  const tools = listRegisteredTools();
+  assert.deepEqual(
+    tools.map((tool) => tool.name),
+    ["flights.search", "hotels.search", "transport.search"],
+  );
+  for (const name of ["flights.search", "hotels.search", "transport.search"]) {
+    const tool = getRegisteredTool(name);
+    assert.ok(tool);
+    assert.equal(typeof tool.inputSchema.safeParse, "function");
+    assert.equal(typeof tool.outputSchema.safeParse, "function");
+    assert.equal(tool.idempotent, true);
+    assert.equal(tool.requiresHumanGateway, false);
+    assert.ok(tool.inputDescription);
+    assert.ok(tool.outputDescription);
+  }
+});
+
+test("model can select hotels.search and transport.search as dynamic steps", async () => {
+  const key = `orchestrator-model-travel-tools-${randomUUID()}`;
+  planKeys.push(key);
+  setModelDecisionProviderForTests((context) => {
+    const completed = new Set(context.stepResults.map((step) => step.toolName));
+    if (!completed.has("hotels.search")) {
+      return {
+        decision: "tool_call",
+        tool: "hotels.search",
+        input: {
+          destination: "BCN",
+          checkIn: "2026-09-18",
+          checkOut: "2026-09-21",
+          adults: 2,
+          rooms: 1,
+        },
+        reason: "Potrzebuję sprawdzić noclegi.",
+        next: "continue",
+      };
+    }
+    if (!completed.has("transport.search")) {
+      return {
+        decision: "tool_call",
+        tool: "transport.search",
+        input: {
+          origin: "BCN airport",
+          destination: "BCN city center",
+          date: "2026-09-18",
+          passengers: 2,
+          mode: "any",
+        },
+        reason: "Potrzebuję sprawdzić transfer.",
+        next: "continue",
+      };
+    }
+    return {
+      decision: "final",
+      response: "Mam dane o noclegu i transporcie.",
+      reason: "Oba potrzebne narzędzia zakończyły pracę.",
+      next: "stop",
+    };
+  });
+  const result = await createTaskPlan({
+    message: "Zaplanuj pobyt w Barcelonie.",
+    memory,
+    idempotencyKey: key,
+  });
+  assert.equal(
+    result.status,
+    "COMPLETED",
+    JSON.stringify({ failureInfo: result.failureInfo, steps: result.steps }),
+  );
+  assert.deepEqual(
+    result.steps.map((step) => step.toolName),
+    ["final.synthesis", "hotels.search", "transport.search"],
+  );
+  assert.equal(result.finalResult?.toolResults.length, 2);
+  for (let sequence = 1; sequence <= 3; sequence += 1) {
+    actionKeys.push(`plan:${result.planId}:decision:${sequence}`);
+  }
+  for (const step of result.steps) {
+    actionKeys.push(`plan:${result.planId}:step:${step.id}`);
+  }
+});
+
+test("fallback executes a complete multi-stage trip workflow and labels demo data", async () => {
+  const key = `orchestrator-multi-stage-${randomUUID()}`;
+  planKeys.push(key);
+  const result = await createTaskPlan({
+    message:
+      "Zaplanuj mi wyjazd do Barcelony na 18 września 2026 dla 2 osób. Znajdź najlepszy lot, hotel i sposób dotarcia z lotniska do hotelu.",
+    memory,
+    idempotencyKey: key,
+  });
+  assert.equal(result.status, "COMPLETED");
+  assert.deepEqual(
+    result.steps.map((step) => [step.toolName, step.status]),
+    [
+      ["final.synthesis", "COMPLETED"],
+      ["flights.search", "COMPLETED"],
+      ["hotels.search", "COMPLETED"],
+      ["transport.search", "COMPLETED"],
+    ],
+  );
+  assert.equal(result.finalResult?.toolResults.length, 3);
+  assert.ok(result.finalResult?.reply.includes("Porównanie"));
+  assert.ok(result.finalResult?.reply.includes("DEMO"));
+  assert.ok(result.finalResult?.reply.includes("EUR"));
+  for (let sequence = 1; sequence <= 4; sequence += 1) {
+    actionKeys.push(`plan:${result.planId}:decision:${sequence}`);
+  }
+  for (const step of result.steps) {
+    actionKeys.push(`plan:${result.planId}:step:${step.id}`);
+  }
 });

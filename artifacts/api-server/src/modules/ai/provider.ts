@@ -2,7 +2,7 @@ import type {
   AgentMessageResponse,
   MemoryContext,
 } from "@workspace/api-zod";
-import { parseFlightRequest } from "../travel/parser";
+import { parseTripRequest } from "../travel/parser";
 import { listRegisteredTools } from "../tools/tool-registry";
 
 export type ModelDecision =
@@ -142,22 +142,61 @@ const modelBaseUrl = () =>
 const deterministicDecision = (
   context: ModelDecisionContext,
 ): ModelDecision => {
-  const flightQuery = parseFlightRequest(context.originalRequest);
-  const hasFlightResult = context.stepResults.some(
-    (step) => step.toolName === "flights.search",
+  const trip = parseTripRequest(context.originalRequest);
+  const completedTools = new Set(
+    context.stepResults.map((step) => step.toolName),
   );
-  if (flightQuery && !hasFlightResult) {
+  const wantsHotel = /\b(hotel|hotelu|hotele|nocleg|noclegi|zakwaterowanie)\b/i.test(
+    context.originalRequest,
+  );
+  const wantsTransport =
+    /\b(transport|transfer|taxi|taksówk|autobus|metro|dotarcia|lotnisk)\b/i.test(
+      context.originalRequest,
+    );
+  if (trip && !completedTools.has("flights.search")) {
     return {
       decision: "tool_call",
       tool: "flights.search",
-      input: flightQuery as unknown as Record<string, unknown>,
+      input: trip as unknown as Record<string, unknown>,
       reason: "Wynik wyszukiwania lotów jest potrzebny do realizacji celu.",
+      next: "continue",
+    };
+  }
+  if (trip && wantsHotel && !completedTools.has("hotels.search")) {
+    const checkOut = new Date(trip.departureDate);
+    checkOut.setDate(checkOut.getDate() + 3);
+    return {
+      decision: "tool_call",
+      tool: "hotels.search",
+      input: {
+        destination: trip.destination,
+        checkIn: trip.departureDate.toISOString(),
+        checkOut: checkOut.toISOString(),
+        adults: trip.adults,
+        rooms: 1,
+      },
+      reason: "Potrzebuję porównać noclegi dla tego wyjazdu.",
+      next: "continue",
+    };
+  }
+  if (trip && wantsTransport && !completedTools.has("transport.search")) {
+    return {
+      decision: "tool_call",
+      tool: "transport.search",
+      input: {
+        origin: `${trip.destination} airport`,
+        destination: `${trip.destination} city center`,
+        date: trip.departureDate.toISOString(),
+        passengers: trip.adults,
+        mode: "any",
+      },
+      reason: "Potrzebuję sprawdzić dotarcie z lotniska do miejsca pobytu.",
       next: "continue",
     };
   }
   return {
     decision: "final",
-    response: hasFlightResult
+    response: context.stepResults.length > 0
       ? "Wynik narzędzia jest wystarczający do przygotowania odpowiedzi."
       : "Zadanie nie wymaga dostępnego narzędzia.",
     reason: "Nie ma kolejnego kroku narzędziowego potrzebnego do realizacji celu.",
@@ -343,23 +382,110 @@ export interface TaskSynthesisContext {
 }
 
 function fallbackSynthesis(context: TaskSynthesisContext): string {
+  if (context.stepResults.length === 0 && context.modelResponse) {
+    return context.modelResponse;
+  }
   const flightStep = context.stepResults.find(
     (step) => step.toolName === "flights.search",
   );
-  if (flightStep && typeof flightStep.result === "object" && flightStep.result) {
-    const result = flightStep.result as {
-      offers?: Array<{ airline?: string; price?: number; currency?: string }>;
-      source?: string;
-    };
-    const cheapest = result.offers?.[0];
-    const sourceLabel =
-      result.source === "LIVE_API_OFFER" ? "na żywo" : "demonstracyjne";
-    if (cheapest) {
-      return `Przeanalizowałem ${result.offers?.length ?? 0} ofert lotów (${sourceLabel}). Najtańsza znaleziona opcja to ${cheapest.airline ?? "nieznana linia"} za ${cheapest.price ?? "—"} ${cheapest.currency ?? ""}. Szczegóły i pozostałe warianty są dostępne w śladzie wykonania.`;
-    }
-    return `Przeanalizowałem wyniki wyszukiwania lotów (${sourceLabel}), ale nie znaleziono ofert spełniających kryteria.`;
+  const hotelStep = context.stepResults.find(
+    (step) => step.toolName === "hotels.search",
+  );
+  const transportStep = context.stepResults.find(
+    (step) => step.toolName === "transport.search",
+  );
+  const readRecord = (step: typeof flightStep) =>
+    step?.result && typeof step.result === "object"
+      ? (step.result as Record<string, unknown>)
+      : undefined;
+  const flightResult = readRecord(flightStep);
+  const hotelResult = readRecord(hotelStep);
+  const transportResult = readRecord(transportStep);
+  const flightOffers = Array.isArray(flightResult?.offers)
+    ? flightResult.offers.filter(
+        (item): item is Record<string, unknown> =>
+          Boolean(item) && typeof item === "object",
+      )
+    : [];
+  const hotelOffers = Array.isArray(hotelResult?.hotels)
+    ? hotelResult.hotels.filter(
+        (item): item is Record<string, unknown> =>
+          Boolean(item) && typeof item === "object",
+      )
+    : [];
+  const transportOptions = Array.isArray(transportResult?.options)
+    ? transportResult.options.filter(
+        (item): item is Record<string, unknown> =>
+          Boolean(item) && typeof item === "object",
+      )
+    : [];
+  const cheapestFlight = flightOffers[0];
+  const cheapestHotel = hotelOffers
+    .slice()
+    .sort(
+      (left, right) =>
+        Number(left.totalPrice ?? Number.POSITIVE_INFINITY) -
+        Number(right.totalPrice ?? Number.POSITIVE_INFINITY),
+    )[0];
+  const cheapestTransport = transportOptions
+    .slice()
+    .sort(
+      (left, right) =>
+        Number(left.price ?? Number.POSITIVE_INFINITY) -
+        Number(right.price ?? Number.POSITIVE_INFINITY),
+    )[0];
+  const prices = [
+    cheapestFlight?.price,
+    cheapestHotel?.totalPrice,
+    cheapestTransport?.price,
+  ].filter((value): value is number => typeof value === "number");
+  const total = prices.reduce((sum, value) => sum + value, 0);
+  const sources = [flightResult?.source, hotelResult?.source, transportResult?.source]
+    .filter((value): value is string => typeof value === "string");
+  const demoUsed = sources.some((source) =>
+    source === "DEMO" || source === "DEMO_OFFER",
+  );
+  const lines: string[] = [];
+  if (cheapestFlight) {
+    lines.push(
+      `Lot: ${String(cheapestFlight.airline ?? "nieznana linia")} za ${String(cheapestFlight.price ?? "—")} ${String(cheapestFlight.currency ?? "EUR")}.`,
+    );
   }
-  return `Zadanie zostało przeanalizowane: ${context.originalRequest}`;
+  if (cheapestHotel) {
+    lines.push(
+      `Hotel: ${String(cheapestHotel.name ?? "wybrany nocleg")} za ${String(cheapestHotel.totalPrice ?? "—")} ${String(cheapestHotel.currency ?? "EUR")} za cały pobyt.`,
+    );
+  }
+  if (cheapestTransport) {
+    lines.push(
+      `Transport: ${String(cheapestTransport.mode ?? "wybrana opcja")} za ${String(cheapestTransport.price ?? "—")} ${String(cheapestTransport.currency ?? "EUR")}.`,
+    );
+  }
+  const rangeLine = (
+    label: string,
+    items: Record<string, unknown>[],
+    field: string,
+  ) => {
+    const values = items
+      .map((item) => item[field])
+      .filter((value): value is number => typeof value === "number");
+    if (values.length < 2) return;
+    lines.push(
+      `Porównanie ${label}: ${Math.min(...values)}–${Math.max(...values)} EUR.`,
+    );
+  };
+  rangeLine("lotów", flightOffers, "price");
+  rangeLine("hoteli za pobyt", hotelOffers, "totalPrice");
+  rangeLine("transportu", transportOptions, "price");
+  if (total > 0) lines.push(`Orientacyjna suma wybranych najtańszych opcji: ${total} EUR.`);
+  if (demoUsed) {
+    lines.push(
+      "Uwaga: część wyników jest oznaczona DEMO i nie stanowi aktualnej oferty live.",
+    );
+  }
+  return lines.length > 0
+    ? `${lines.join(" ")} Szczegóły i pozostałe warianty są dostępne w śladzie wykonania.`
+    : `Zadanie zostało przeanalizowane: ${context.originalRequest}`;
 }
 
 export async function generateTaskSynthesis(
@@ -378,10 +504,11 @@ export async function generateTaskSynthesis(
     `Pierwotne żądanie: ${context.originalRequest}`,
     `Lokalny kontekst: ${memorySummary || "(brak)"}`,
     `Wyniki kroków: ${JSON.stringify(context.stepResults)}`,
+    `Wskazówka decyzyjna modelu: ${context.modelResponse ?? "(brak)"}`,
   ].join("\n\n");
 
-  let reply: string | undefined = context.modelResponse;
-  if (apiKey && !reply) {
+  let reply: string | undefined;
+  if (apiKey) {
     const response = await fetch(
       `${process.env.OPENAI_BASE_URL ?? "https://api.openai.com/v1"}/chat/completions`,
       {
@@ -411,41 +538,35 @@ export async function generateTaskSynthesis(
     reply = payload.choices?.[0]?.message?.content?.trim() || undefined;
   }
 
-  const flightStep = context.stepResults.find(
-    (step) => step.toolName === "flights.search",
-  );
-  const flightResult =
-    flightStep?.result && typeof flightStep.result === "object"
-      ? (flightStep.result as {
-          offers?: unknown[];
-          source?: "LIVE_API_OFFER" | "DEMO_OFFER";
-          query?: unknown;
-        })
-      : undefined;
-  const toolResults: AgentMessageResponse["toolResults"] = flightResult
-    ? [
-        {
-          tool: "flights.search",
-          label: "Wyszukiwanie lotów",
-          status: flightResult.source === "LIVE_API_OFFER"
-            ? ("completed" as const)
-            : ("demo" as const),
-          summary:
-            flightResult.source === "LIVE_API_OFFER"
-              ? "Oferty pobrane z Amadeus Flight Offers Search API"
-              : "Wyniki demonstracyjne — integracja Amadeus jest gotowa",
-          data: {
-            offers: flightResult.offers ?? [],
-            source: flightResult.source ?? "DEMO_OFFER",
-            query: flightResult.query ?? null,
-          },
-        },
-      ]
-    : [];
+  const toolLabels: Record<string, string> = {
+    "flights.search": "Wyszukiwanie lotów",
+    "hotels.search": "Wyszukiwanie hoteli",
+    "transport.search": "Wyszukiwanie transportu",
+  };
+  const toolResults: AgentMessageResponse["toolResults"] = context.stepResults
+    .filter((step) => toolLabels[step.toolName])
+    .map((step) => {
+      const data =
+        step.result && typeof step.result === "object"
+          ? (step.result as Record<string, unknown>)
+          : {};
+      const source = data.source;
+      const isLive = source === "LIVE" || source === "LIVE_API_OFFER";
+      return {
+        tool: step.toolName,
+        label: toolLabels[step.toolName]!,
+        status: isLive ? ("completed" as const) : ("demo" as const),
+        summary: isLive
+          ? "Wynik pobrany ze skonfigurowanego providera live."
+          : "Wynik demonstracyjny — nie jest aktualną ofertą live.",
+        data,
+      };
+    });
+  const hasTravelResult = toolResults.length > 0;
 
   return {
     reply: reply ?? fallbackSynthesis(context),
-    intent: flightResult ? "travel_search" : "general",
+    intent: hasTravelResult ? "travel_search" : "general",
     toolResults,
     memoryUsed:
       context.memory.recentMessages.length +
