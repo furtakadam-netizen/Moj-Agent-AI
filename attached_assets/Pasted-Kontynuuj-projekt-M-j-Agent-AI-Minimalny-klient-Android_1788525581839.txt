@@ -1,0 +1,232 @@
+Kontynuuj projekt „Mój Agent AI”.
+
+Minimalny klient Android został zbudowany. Nie wykonuj teraz kolejnego audytu bridge’a i nie czekaj z dalszym rozwojem na fizyczny telefon użytkownika.
+
+Fizyczną walidację wykonamy później, gdy dostępny będzie Android.
+
+CEL ETAPU: LOKALNA PAMIĘĆ AGENTA NA ANDROIDZIE
+
+Zbuduj pierwszą praktyczną warstwę pamięci lokalnej klienta Android.
+
+Główna zasada projektu:
+
+długoterminowa pamięć prywatnego agenta
+→ znajduje się lokalnie na urządzeniu użytkownika
+serwer
+→ otrzymuje tylko potrzebny kontekst
+
+Nie przenoś całej pamięci na PostgreSQL.
+
+ZAKRES
+
+Dodaj lokalny magazyn pamięci na Androidzie z operacjami:
+
+memory.store
+memory.search
+memory.get
+memory.delete
+
+To NIE musi być jeszcze zaawansowana pamięć wektorowa.
+
+Pierwsza wersja ma być prosta, trwała i praktyczna.
+
+MODEL DANYCH
+
+Minimalny rekord pamięci:
+
+id
+content
+category
+createdAt
+updatedAt
+importance
+tags
+source
+
+Opcjonalnie:
+
+expiresAt
+
+Kategorie minimum:
+
+preference
+fact
+project
+instruction
+note
+
+STORAGE
+
+Pamięć ma być przechowywana lokalnie na Androidzie.
+
+Wybierz najprostszy trwały storage odpowiedni dla większej liczby rekordów, np. SQLite.
+
+Nie używaj SecureStore do całej pamięci.
+
+SecureStore pozostaje dla sekretów, takich jak device token.
+
+CAPABILITIES
+
+Dodaj do Android Local Agent:
+
+local.memory.store
+local.memory.search
+local.memory.get
+local.memory.delete
+
+Telefon reklamuje je przez istniejący heartbeat.
+
+Korzystaj z istniejącego:
+
+Orchestrator
+→ Policy
+→ Action Gateway
+→ LOCAL_ACTION
+→ Android
+→ result
+→ Evidence
+→ Orchestrator
+
+Nie twórz osobnego systemu wykonawczego.
+
+POLITYKA
+
+Minimum:
+
+local.memory.store  → ALLOW
+local.memory.search → ALLOW
+local.memory.get    → ALLOW
+local.memory.delete → HUMAN_APPROVAL
+
+Kasowanie pamięci musi wymagać jawnej zgody użytkownika.
+
+PRYWATNOŚĆ
+
+Najważniejsze:
+
+pełna baza pamięci nie może być automatycznie synchronizowana z serwerem.
+
+Serwer może dostać tylko:
+
+* wynik konkretnego wyszukiwania;
+* rekord potrzebny do realizacji zadania;
+* minimalny kontekst wymagany przez Orchestrator.
+
+Nie wysyłaj całego lokalnego magazynu pamięci.
+
+Evidence nie powinno przechowywać pełnej treści prywatnej pamięci, jeżeli nie jest to konieczne.
+
+Preferuj:
+
+memoryId
+hash
+category
+status
+size
+
+zamiast pełnej treści.
+
+WYSZUKIWANIE
+
+Pierwsza wersja może używać:
+
+* tekstowego wyszukiwania;
+* tagów;
+* kategorii;
+* importance;
+* prostego rankingu.
+
+Nie implementuj jeszcze embeddings ani vector DB, jeśli znacząco zwiększy to zakres prac.
+
+PRAKTYCZNY PRZEPŁYW
+
+Agent powinien móc wykonać:
+
+zapamiętaj:
+„Preferuję bezpośrednie odpowiedzi po polsku”
+→ local.memory.store
+→ zapis na urządzeniu
+
+a później:
+
+memory.search("preferencje odpowiedzi")
+→ wynik z telefonu
+→ Orchestrator
+→ użycie wyniku przy odpowiedzi
+
+To ma być realna pamięć, a nie wpis w promptcie lub frontendowym localStorage.
+
+UI
+
+Nie buduj dużego managera pamięci.
+
+Dodaj tylko minimalny ekran/panel diagnostyczny:
+
+liczba rekordów pamięci
+ostatni zapis
+status lokalnej bazy
+
+Opcjonalnie prosty podgląd rekordów dla developmentu.
+
+NIE RÓB TERAZ
+
+Nie implementuj:
+
+* synchronizacji całej pamięci z chmurą;
+* embeddings;
+* vector database;
+* automatycznego profilowania użytkownika;
+* Gmaila;
+* SMS;
+* calls;
+* contacts;
+* accessibility;
+* kolejnego audytu bezpieczeństwa;
+* iOS;
+* cross-platform abstractions.
+
+TESTY
+
+Nie zużywaj czasu na szeroki test całego projektu.
+
+Wystarczy jeden kontrolowany przepływ:
+
+store
+→ search
+→ get
+
+oraz sprawdzenie, że pamięć przetrwa ponowne uruchomienie klienta/storage layer.
+
+Nie używaj OpenAI.
+
+KRYTERIUM UKOŃCZENIA
+
+Etap jest ukończony, gdy lokalny klient Android ma trwałą pamięć i agent potrafi przez istniejący Local Bridge:
+
+STORE MEMORY
+SEARCH MEMORY
+GET MEMORY
+DELETE MEMORY after approval
+
+bez przechowywania całej długoterminowej pamięci na serwerze.
+
+RAPORT
+
+Podaj:
+
+1. gdzie znajduje się lokalna baza pamięci;
+2. jakiego storage użyłeś;
+3. strukturę rekordu;
+4. nowe capabilities;
+5. co trafia na serwer;
+6. czego serwer nigdy nie dostaje automatycznie;
+7. jak wygląda Evidence;
+8. jak działa wyszukiwanie;
+9. jak działa delete + approval;
+10. jaki test wykonałeś;
+11. jaka NOWA realna możliwość powstała;
+12. jaki jest najmniejszy następny krok po pamięci.
+
+Nie proponuj kolejnego audytu.
+
+Priorytet: sprawić, żeby Android stał się rzeczywistym lokalnym „domem pamięci” prywatnego agenta.
