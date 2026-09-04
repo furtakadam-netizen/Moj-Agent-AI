@@ -1,0 +1,96 @@
+Kontynuuj pracę nad projektem „Mój Agent AI” od AKTUALNEGO stanu repozytorium.
+
+Nie zaczynaj od ponownego szerokiego audytu architektury. Nie powtarzaj rzeczy, które zostały już sprawdzone. Najpierw sprawdź rezultat ostatniego etapu i kontynuuj dokładnie od miejsca, w którym projekt faktycznie się znajduje.
+
+Ostatnim zadaniem było doprowadzenie do wiarygodnego potwierdzenia prawdziwego przepływu:
+
+cel użytkownika → plan → decyzja modelu → narzędzie → wynik → kolejna decyzja modelu → synteza
+
+czyli:
+
+MODEL → TOOL → RESULT → MODEL
+
+Poprzednio prawdziwe wywołania modelu kończyły się HTTP 429, a system korzystał z jawnie oznaczonego source: "fallback". Model był skonfigurowany jako gpt-5.4-mini.
+
+Twoim pierwszym zadaniem jest ustalenie AKTUALNEGO stanu po wykonaniu poprzednich prac.
+
+Sprawdź w kodzie, bazie i dostępnych logach:
+
+* czy diagnostyka HTTP 429 została wdrożona;
+* jaka była dokładna odpowiedź providera;
+* czy zapisujemy bezpiecznie x-request-id / request-id;
+* czy nadal występuje 429;
+* czy decyzje mają prawidłowe source: "model" albo source: "fallback";
+* czy wykonano rzeczywisty task przez /api/agent/tasks;
+* czy istnieje już dowód prawdziwego MODEL → TOOL → RESULT → MODEL.
+
+Jeżeli prawdziwy przepływ NIE został jeszcze potwierdzony:
+
+1. znajdź konkretną przyczynę;
+2. napraw ją, jeśli leży po stronie kodu;
+3. jeśli problem leży po stronie konfiguracji OpenAI, quota, projektu, modelu albo dostępu do modelu — nie obchodź go fallbackiem i nie symuluj sukcesu;
+4. podaj mi dokładnie, jakiej jednej czynności potrzebujesz ode mnie jako człowieka, jeśli sam nie możesz usunąć tej bariery.
+
+To jest ważna zasada projektu:
+
+CZŁOWIEK JEST DODATKOWYM NARZĘDZIEM AGENTA.
+
+Jeżeli napotkasz ograniczenie środowiska, konta, autoryzacji, CAPTCHA, płatności, sekretów, fizycznego urządzenia albo inne ograniczenie, którego sam nie możesz pokonać, nie zatrzymuj całego projektu bez potrzeby.
+
+Powiedz konkretnie:
+
+HUMAN ACTION REQUIRED
+
+Co mam zrobić:
+[krótka konkretna czynność]
+
+Dlaczego:
+[bariera, której sam nie możesz pokonać]
+
+Co mam Ci zwrócić:
+[dokładnie informacja/wynik potrzebny do dalszej pracy]
+
+Po otrzymaniu wyniku kontynuuj od miejsca zatrzymania.
+
+Jeżeli prawdziwy MODEL → TOOL → RESULT → MODEL został już potwierdzony, NIE wykonuj go ponownie tylko po to, żeby jeszcze raz udowodnić to samo.
+
+W takim przypadku natychmiast przejdź do następnego etapu: zwiększania REALNEJ UŻYTECZNOŚCI agenta.
+
+GŁÓWNY CEL PROJEKTU:
+
+Nie budujemy agenta, którego głównym zajęciem jest testowanie, audytowanie i zabezpieczanie samego siebie.
+
+Budujemy prywatnego agenta AI, który:
+
+* rozumie cel użytkownika;
+* sam tworzy plan;
+* sam wybiera następny krok;
+* korzysta z dostępnych narzędzi;
+* analizuje wyniki;
+* zmienia plan, gdy rzeczywistość różni się od założeń;
+* potrafi poprosić człowieka o wykonanie rzeczy, których sam technicznie nie może zrobić;
+* kontynuuje po odpowiedzi człowieka;
+* doprowadza zadanie do końca;
+* wykorzystuje model przede wszystkim do MYŚLENIA, PLANOWANIA, PISANIA i podejmowania decyzji, a nie do nieustannego testowania własnej infrastruktury.
+
+Nie dodawaj teraz kolejnych dużych warstw bezpieczeństwa ani frameworków, jeżeli nie rozwiązują konkretnej bariery dla tego celu.
+
+Nie wdrażaj kolejnego szerokiego audytu.
+
+Nie wykonuj dziesiątek testów bez konkretnej potrzeby.
+
+Każda większa zmiana powinna odpowiadać na pytanie:
+
+„Jaką NOWĄ rzecz mój agent potrafi dzięki temu zrobić dla użytkownika?”
+
+Jeżeli odpowiedź brzmi „żadną, tylko jeszcze dokładniej testuje sam siebie”, nie jest to teraz priorytet.
+
+Na końcu odpowiedz mi krótko:
+
+1. Na jakim dokładnie etapie jesteśmy?
+2. Czy prawdziwy MODEL → TOOL → RESULT → MODEL działa? TAK/NIE.
+3. Jeśli NIE — jaka jest konkretna bariera?
+4. Czy potrzebujesz ode mnie HUMAN ACTION? Jeśli tak, czego dokładnie?
+5. Jeśli TAK — jaką realną nową możliwość agenta proponujesz zbudować jako następną?
+
+Nie rozpoczynaj następnego dużego etapu bez przedstawienia tego raportu. Na podstawie raportu dostaniesz ode mnie następne zadanie.
