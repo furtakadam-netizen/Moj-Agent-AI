@@ -1,0 +1,92 @@
+Rozumiem. Analizujemy **wyłącznie problem autoryzacji providera**, bez ingerencji w kod, architekturę, konfigurację runtime ani istniejące mechanizmy.
+
+```text
+Przeanalizuj wyłącznie problem HTTP 401 zwracany przez providera OpenAI-compatible.
+
+Zakres analizy:
+- OPENAI_API_KEY;
+- OPENAI_BASE_URL;
+- używany model;
+- endpoint Chat Completions;
+- zgodność klucza z providerem;
+- uprawnienia i aktywność klucza;
+- format oraz sposób przekazywania nagłówka autoryzacyjnego;
+- ewentualne różnice między AI_INTEGRATIONS_* i OPENAI_*;
+- zanonimizowany komunikat błędu providera;
+- możliwość, że klucz pochodzi od innego providera OpenAI-compatible.
+
+Nie zmieniaj:
+- kodu;
+- plików projektu;
+- architektury;
+- Orchestratora;
+- Tool Registry;
+- Policy Engine;
+- Action Gateway;
+- Persistent Runnera;
+- Evidence;
+- Human Gateway;
+- retry;
+- idempotencji;
+- recovery;
+- trwałych planów;
+- parsera decyzji;
+- fallbacku;
+- nazw ani logiki istniejących zmiennych.
+
+Nie generuj zmian, patchy, commitów ani propozycji refaktoryzacji.
+
+Nie wykonuj testów A/B/C ani testów model-driven runtime, dopóki nie zostanie ustalone, dlaczego provider zwraca HTTP 401.
+
+Nie ujawniaj wartości żadnego sekretu. Nie wypisuj klucza, pełnych nagłówków autoryzacyjnych ani danych wrażliwych.
+
+Wykonaj wyłącznie diagnostykę read-only:
+
+1. Ustal, czy OPENAI_API_KEY jest obecny.
+2. Ustal, czy OPENAI_BASE_URL jest ustawiony, a jeśli nie — jaki endpoint domyślny jest używany.
+3. Ustal nazwę używanego modelu.
+4. Sprawdź, czy konfiguracja wskazuje na OpenAI, czy na innego providera OpenAI-compatible.
+5. Zweryfikuj, czy klucz i endpoint są ze sobą zgodne.
+6. Sprawdź, czy request korzysta z poprawnego endpointu Chat Completions.
+7. Sprawdź, czy autoryzacja jest przekazywana w standardowym formacie:
+   Authorization: Bearer <sekret>
+8. Wykonaj, jeśli jest to bezpieczne, jeden minimalny request diagnostyczny read-only.
+9. Zarejestruj wyłącznie:
+   - status HTTP;
+   - endpoint bez sekretów;
+   - nazwę modelu;
+   - zanonimizowany komunikat błędu;
+   - najbardziej prawdopodobną przyczynę.
+10. Nie zmieniaj żadnych wartości i nie próbuj automatycznie naprawiać konfiguracji.
+
+Przeanalizuj następujące możliwe przyczyny:
+
+- klucz jest niepoprawny;
+- klucz wygasł lub został unieważniony;
+- klucz nie jest kluczem OpenAI;
+- klucz pochodzi od innego providera;
+- używany jest nieprawidłowy OPENAI_BASE_URL;
+- endpoint nie obsługuje używanego formatu requestu;
+- model nie jest dostępny dla danego klucza lub endpointu;
+- zmienna środowiskowa jest obecna, ale runtime odczytuje inną zmienną;
+- występuje konflikt między AI_INTEGRATIONS_* i OPENAI_*;
+- nagłówek Authorization jest tworzony niepoprawnie;
+- request trafia do innego endpointu niż oczekiwany;
+- provider odrzuca klucz z powodów organizacyjnych, rozliczeniowych lub uprawnień.
+
+Wymagany raport:
+
+- status diagnostyki: ROZWIĄZANY albo NADAL ZABLOKOWANY;
+- używany endpoint bez sekretów;
+- używany model;
+- informacja, czy klucz jest obecny — bez jego wartości;
+- status HTTP;
+- zanonimizowany błąd;
+- najbardziej prawdopodobna przyczyna;
+- poziom pewności: wysoki, średni albo niski;
+- minimalne zalecenie konfiguracyjne dla właściciela środowiska.
+
+Jeżeli nie można potwierdzić przyczyny bez dostępu do panelu providera lub poprawnego sekretu, wskaż to wprost.
+
+Nie analizuj jakości decyzji modelu, wyboru narzędzi, kolejności kroków ani działania Orchestratora. Ten zakres jest poza zadaniem.
+```
