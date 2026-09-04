@@ -330,6 +330,12 @@ const PRICE_EVIDENCE_PATTERN =
   /\b(cen\w*|koszt\w*|price\w*|pricing|cost|promoc\w*|eur|euro|pln|usd|zł|zl)\b|(?:€|\$|£)\s?\d|\d[\d\s.,]{0,12}\s?(?:€|\$|£|eur|euro|pln|usd|zł|zl)\b/i;
 const AVAILABILITY_EVIDENCE_PATTERN =
   /\b(dostęp\w*|availability|available|ofert\w*|offer\w*|plan\w*|in stock|stock|na stanie|wysył\w*|delivery|kup\w*|order\w*)\b/i;
+const SELECTION_REQUEST_PATTERN =
+  /\b(poleć\w*|rekomend\w*|wybierz\w*|najlepsz\w*|najmocniejsz\w*|model\w*|ranking|rankingu|choice|recommend\w*|best|top)\b/i;
+const PRODUCT_MODEL_PATTERN =
+  /\b(?:samsung\s+)?galaxy\s+(?:[as]\d{1,3}|[sz]\s?(?:fold|flip)\s?\d{1,2})(?:\s+(?:ultra|plus|pro|fe|edge|classic))?\b|\b(?:iphone|pixel|xiaomi|redmi|oneplus|motorola|nothing|honor|huawei|sony|nokia|oppo|vivo|asus)\s+[a-z]?\d{1,4}\b/i;
+const CONCRETE_SPECIFICATION_EVIDENCE_PATTERN =
+  /\b(?:ram|memory|pamięc\w*|storage|opslag)\b[\s:,-]{0,32}\d+(?:[.,]\d+)?\s?(?:gb|tb)\b|\b(?:512\s*gb|1\s*tb)\b|\b(?:procesor\w*|processor|cpu|chip)\b[\s:,-]{0,48}(?:snapdragon|exynos|tensor|apple\s+a\d+|mediatek|dimensity|kirin)\b|\b(?:display|screen|wyświetl\w*|camera|kamer\w*|battery|bater\w*)\b[\s:,-]{0,48}\d+(?:[.,]\d+)?\s?(?:inch|cal|mp|mah|hz)\b/i;
 
 const MARKET_DEFINITIONS: MarketDefinition[] = [
   {
@@ -411,8 +417,15 @@ const RESEARCH_FOCUSES: ResearchSlotDefinition[] = [
     queryTerms: ["specifications", "features"],
     requestPattern:
       /\b(specyfik\w*|parametr\w*|funkcj\w*|cech\w*|specification\w*|feature\w*|procesor\w*|cpu|chip\w*|snapdragon|exynos|tensor|ram\b|pamięc\w*|wariant\w*|android\w*|bater\w*|kamer\w*|wyświetl\w*|działan\w*|plik\w*|powiadom\w*|kontakt\w*|kalendar\w*|sms|połączen\w*|bezpieczeństw\w*|wsparc\w*)\b/i,
-    evidencePattern:
-      /\b(specyfik\w*|parametr\w*|funkcj\w*|cech\w*|specification\w*|feature\w*|procesor\w*|cpu|chip\w*|snapdragon|exynos|tensor|ram\b|pamięc\w*|wariant\w*|android\w*|bater\w*|kamer\w*|wyświetl\w*|działan\w*|plik\w*|powiadom\w*|kontakt\w*|kalendar\w*|sms|połączen\w*|bezpieczeństw\w*|wsparc\w*)\b/i,
+    evidencePattern: CONCRETE_SPECIFICATION_EVIDENCE_PATTERN,
+  },
+  {
+    id: "candidate_evidence",
+    requirement: "concrete product candidate with price and specification evidence",
+    kind: "EVIDENCE_REQUIREMENT",
+    queryTerms: ["specific model", "product page"],
+    requestPattern: SELECTION_REQUEST_PATTERN,
+    evidencePattern: PRODUCT_MODEL_PATTERN,
   },
   {
     id: "recommendation",
@@ -689,6 +702,27 @@ const requestedResearchSlots = (
 const usefulFetchedResult = (step: ModelDecisionContext["stepResults"][number]) =>
   step.toolName === "web.fetch" && fetchedText(step.result).trim().length >= 40;
 
+const isConcreteProductPage = (
+  step: ModelDecisionContext["stepResults"][number],
+): boolean => {
+  const record = asResultRecord(step.result);
+  const title = typeof record?.title === "string" ? record.title : "";
+  const url = typeof record?.url === "string" ? record.url : "";
+  return PRODUCT_MODEL_PATTERN.test(title) || PRODUCT_MODEL_PATTERN.test(url);
+};
+
+const hasSelectableCandidateEvidence = (
+  step: ModelDecisionContext["stepResults"][number],
+): boolean => {
+  const text = fetchedText(step.result);
+  return (
+    usefulFetchedResult(step) &&
+    isConcreteProductPage(step) &&
+    PRICE_EVIDENCE_PATTERN.test(text) &&
+    CONCRETE_SPECIFICATION_EVIDENCE_PATTERN.test(text)
+  );
+};
+
 const buildResearchState = (
   context: ModelDecisionContext,
   stagnationCounter = 0,
@@ -716,6 +750,8 @@ const buildResearchState = (
     const confirmed =
       slot.id === "sources"
         ? fetches.some(usefulFetchedResult)
+        : slot.id === "candidate_evidence"
+          ? fetches.some(hasSelectableCandidateEvidence)
         : relevantFetches.some(
             (step) =>
               usefulFetchedResult(step) &&
@@ -1326,8 +1362,7 @@ export interface TaskSynthesisContext {
   }>;
 }
 
-const DERIVED_OUTPUT_REQUEST_PATTERN =
-  /\b(poleć\w*|rekomend\w*|wybierz\w*|najlepsz\w*|ranking|rankingu|choice|recommend\w*|best|top)\b/i;
+const DERIVED_OUTPUT_REQUEST_PATTERN = SELECTION_REQUEST_PATTERN;
 
 const synthesisResearchState = (
   context: TaskSynthesisContext,
@@ -1362,7 +1397,7 @@ const deterministicWebDerivedOutput = (
       (step) =>
         step.toolName === "web.fetch" &&
         asResultRecord(step.result)?.text &&
-        String(asResultRecord(step.result)?.text).trim().length >= 40,
+        hasSelectableCandidateEvidence(step),
     )
     .map((step) => {
       const record = asResultRecord(step.result) ?? {};
@@ -1427,6 +1462,16 @@ function fallbackSynthesis(context: TaskSynthesisContext): string {
     ? deterministicWebDerivedOutput(context, researchState)
     : undefined;
   if (derivedOutput) return derivedOutput;
+  if (
+    researchState &&
+    SELECTION_REQUEST_PATTERN.test(context.originalRequest) &&
+    researchState.stopReason !== "complete"
+  ) {
+    return partialResearchResponse(
+      researchState,
+      researchState.stopReason ?? "insufficient_evidence",
+    );
+  }
   const flightStep = context.stepResults.find(
     (step) => step.toolName === "flights.search",
   );

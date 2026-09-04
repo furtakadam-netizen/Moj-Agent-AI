@@ -32,3 +32,9 @@ Wymagania techniczne muszą być wykrywane z języka celu, nie tylko z literalny
 **Why:** Cel może wymagać szczegółowego porównania bez użycia słowa „specyfikacja”. Pominięcie tych wymagań pozwala uznać ogólny fetch cenowo-produktowy za pełne coverage i wygenerować fałszywy wybór.
 
 **How to apply:** Rozszerzaj ogólny specification extractor o techniczne i operacyjne terminy, zachowując recommendation/ranking/choice jako `DERIVED_OUTPUT`; research z samym źródłem bez substantive requirements traktuj jako `insufficient_evidence`.
+
+Ogólne strony katalogowe nie są kandydatem do deterministycznego wyboru; wybór wymaga jednej konkretnej strony produktu z rozpoznawalnym modelem, ceną i konkretną wartością specyfikacji.
+
+**Why:** Strona typu „all smartphones” może zawierać cenę, RAM lub warianty wielu urządzeń, ale nie wiąże tych faktów z jednym wybranym modelem.
+
+**How to apply:** Traktuj `candidate_evidence` jako wejściowe evidence dla derived choice, nie jako samą rekomendację. Jeśli brak konkretnej karty produktu, kontynuuj research albo zwróć `PARTIAL_RESULT`, nigdy nie nazywaj strony katalogowej wybraną opcją.
