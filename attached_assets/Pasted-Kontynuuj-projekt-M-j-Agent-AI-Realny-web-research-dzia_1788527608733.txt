@@ -1,0 +1,131 @@
+Kontynuuj projekt „Mój Agent AI”.
+
+Realny web research działa już poprawnie:
+
+web.search → COMPLETED
+web.fetch → COMPLETED
+Evidence → verified
+
+Jedyna pozostała awaria w tym przepływie to:
+
+final.synthesis
+→ OpenAI 429 credit_balance_exhausted
+→ cały plan FAILED
+
+Nie zmieniaj:
+
+* plannera;
+* web.search;
+* web.fetch;
+* routingu researchu;
+* Androida;
+* Local Bridge;
+* pamięci.
+
+CEL
+
+Jeżeli agent wykonał już poprawnie narzędzia researchowe i ma zweryfikowane wyniki, a final.synthesis nie może zostać wykonane wyłącznie z powodu trwałego błędu providera:
+
+credit_balance_exhausted
+
+to NIE oznaczaj całego zadania jako zwykłego FAILED.
+
+Zamiast tego zwróć użytkownikowi użyteczny rezultat częściowy oparty wyłącznie na faktycznie wykonanych krokach i danych z narzędzi.
+
+ZACHOWANIE
+
+Dla przepływu:
+
+web.search → COMPLETED
+web.fetch → COMPLETED
+final.synthesis → provider unavailable
+
+agent powinien zwrócić np.:
+
+PARTIAL_RESULT
+
+lub istniejący równoważny stan, jeśli architektura ma już odpowiednie pojęcie.
+
+Nie udawaj, że model wykonał syntezę.
+
+Nie twórz source: model.
+
+Nie generuj fikcyjnej odpowiedzi modelowej.
+
+ODPOWIEDŹ DLA UŻYTKOWNIKA
+
+Frontend powinien pokazać coś w rodzaju:
+
+Research został wykonany, ale model odpowiedzialny za końcową syntezę jest obecnie niedostępny.
+Znalezione wyniki:
+[realne wyniki web.search/web.fetch]
+Źródła:
+[realne URL / tytuły]
+Status:
+częściowy wynik — brak finalnej syntezy modelu
+
+Nie pokazuj pustego błędu, jeśli agent faktycznie zdobył już użyteczne dane.
+
+WAŻNE
+
+Częściowy wynik może zawierać WYŁĄCZNIE dane uzyskane z wykonanych narzędzi.
+
+Nie wolno:
+
+* dopisywać wiedzy modelu;
+* interpretować ponad dane;
+* tworzyć fałszywego podsumowania;
+* udawać ukończenia pełnego zadania.
+
+STATUS PLANU
+
+Jeżeli architektura pozwala, dodaj lub wykorzystaj stan oznaczający:
+
+PARTIAL
+
+albo:
+
+COMPLETED_WITH_LIMITATION
+
+Preferuj minimalną zmianę.
+
+Jeśli dodanie nowego stanu wymaga dużej migracji, nie przebudowuj całego systemu — wystarczy istniejący status plus jawne partialResult / failureInfo.
+
+FRONTEND
+
+Wersja przeglądarkowa ma wyświetlić częściowe wyniki researchu użytkownikowi.
+
+Nie ukrywaj ich tylko w Evidence lub planie.
+
+TEST
+
+Wykonaj jeden test:
+
+real web.search
+→ real web.fetch
+→ wymuszony permanent provider error podczas final.synthesis
+→ użytkownik otrzymuje częściowy wynik + źródła
+
+Nie używaj płatnego OpenAI.
+
+DODATKOWO
+
+Nie naprawiaj jeszcze jakości Bing RSS ani trafności wyników.
+
+To będzie osobny etap dopiero po tym, gdy przepływ użytkownika przestanie kończyć się bezużytecznym FAILED.
+
+RAPORT
+
+Podaj:
+
+1. jak reprezentowany jest częściowy wynik;
+2. czy cały plan nadal ma FAILED czy nowy status;
+3. co dokładnie widzi użytkownik;
+4. czy źródła są zachowane;
+5. czy nie powstaje fałszywe source: model;
+6. czy realne wyniki web.search/web.fetch trafiają do UI;
+7. jaki test wykonałeś;
+8. czy można ponowić realny test Samsunga bez aktywnego quota OpenAI.
+
+Priorytet:
+jeżeli agent zrobił realną pracę, użytkownik ma zobaczyć jej wynik nawet wtedy, gdy końcowy model jest chwilowo niedostępny.
