@@ -290,3 +290,62 @@ export async function executeHumanReviewAction(input: {
     "Human Gateway approval is required",
   );
 }
+
+export async function executeHumanAction(input: {
+  policyGrant: PolicyGrant;
+  idempotencyKey: string;
+  instruction: string;
+  reason: string;
+  expectedResult: string;
+}): Promise<never> {
+  if (!isValidPolicyGrant(input.policyGrant, "plan.human.action")) {
+    throw new PolicyBypassError();
+  }
+  const verifier: EvidenceVerifier<
+    { __gateway: "human_action"; instruction: string; reason: string; expectedResult: string },
+    { instruction: string; reason: string; expectedResult: string }
+  > = {
+    capture(result) {
+      return {
+        instruction: result.instruction,
+        reason: result.reason,
+        expectedResult: result.expectedResult,
+      };
+    },
+    verify() {
+      return {
+        valid: false,
+        reason: "Human Action must be completed by the user",
+      };
+    },
+  };
+  await runPersistentAction(
+    input.idempotencyKey,
+    "plan.human.action",
+    async () => ({
+      __gateway: "human_action" as const,
+      instruction: input.instruction,
+      reason: input.reason,
+      expectedResult: input.expectedResult,
+    }),
+    verifier,
+    {
+      maxAttempts: 1,
+      initialInput: {
+        instruction: input.instruction,
+        reason: input.reason,
+        expectedResult: input.expectedResult,
+      },
+      correctionPolicy: {
+        decide: () => ({
+          strategy: "REQUEST_HUMAN" as const,
+          reason: "Human Action must be completed by the user",
+        }),
+      },
+    },
+  );
+  throw new CorrectionRequiredError(
+    "REQUEST_HUMAN",
+    "Human Action must be completed by the user",
+  );
+}

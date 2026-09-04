@@ -8,6 +8,10 @@ import {
   GetAgentTaskParams,
   GetAgentTaskResponse,
   GetAgentStatusResponse,
+  ListHumanActionsResponse,
+  CompleteHumanActionParams,
+  CompleteHumanActionBody,
+  CompleteHumanActionResponse,
   SendAgentMessageBody,
   SendAgentMessageResponse,
 } from "@workspace/api-zod";
@@ -20,9 +24,15 @@ import {
 } from "../modules/actions/action-gateway";
 import { evaluateActionPolicy } from "../modules/policy/policy-engine";
 import {
+  completeHumanAction,
+  HumanDecisionConflictError,
+  listPendingHumanActions,
+} from "../modules/human/human-gateway";
+import {
   createTaskPlan,
   decideTask,
   getTaskSnapshot,
+  runTaskPlan,
   TaskNotFoundError,
   TaskStateConflictError,
 } from "../modules/orchestrator/orchestrator";
@@ -178,5 +188,52 @@ router.post("/agent/tasks/:planId/decision", async (req, res): Promise<void> => 
     res.status(502).json({ error: "Nie udało się zastosować decyzji." });
   }
 });
+
+router.get("/agent/human-actions", async (req, res): Promise<void> => {
+  try {
+    res.json(ListHumanActionsResponse.parse(await listPendingHumanActions()));
+  } catch (error) {
+    req.log.error({ err: error }, "Pending Human Action lookup failed");
+    res.status(502).json({ error: "Nie udało się odczytać oczekujących czynności." });
+  }
+});
+
+router.post(
+  "/agent/human-actions/:requestId/result",
+  async (req, res): Promise<void> => {
+    const params = CompleteHumanActionParams.safeParse(req.params);
+    const body = CompleteHumanActionBody.safeParse(req.body);
+    if (!params.success || !body.success) {
+      res.status(400).json({ error: "Wynik czynności człowieka ma nieprawidłowy format." });
+      return;
+    }
+    try {
+      const policy = evaluateActionPolicy("human.action.result");
+      if (policy.decision !== "allow") {
+        res.status(403).json({ error: "Przekazanie wyniku zostało zablokowane przez Policy Engine." });
+        return;
+      }
+      const completed = await completeHumanAction({
+        policyGrant: policy.grant,
+        requestId: params.data.requestId,
+        idempotencyKey: body.data.idempotencyKey,
+        result: body.data.result,
+      });
+      const task = await runTaskPlan(completed.request.planId);
+      res.json(CompleteHumanActionResponse.parse(task));
+    } catch (error) {
+      if (error instanceof HumanDecisionConflictError) {
+        res.status(409).json({ error: error.message });
+        return;
+      }
+      if (error instanceof TaskNotFoundError) {
+        res.status(404).json({ error: "Plan nie istnieje." });
+        return;
+      }
+      req.log.error({ err: error }, "Human Action completion failed");
+      res.status(502).json({ error: "Nie udało się zapisać wyniku czynności." });
+    }
+  },
+);
 
 export default router;

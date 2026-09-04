@@ -28,7 +28,9 @@ import type {
   AgentTaskResponse,
   FlightSearchInput,
   FlightSearchResponse,
-  HealthStatus
+  HealthStatus,
+  HumanAction,
+  HumanActionResultInput
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -577,5 +579,155 @@ export const useDecideAgentTask = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getDecideAgentTaskMutationOptions(options));
+    }
+
+export const getListHumanActionsUrl = () => {
+
+
+
+
+  return `/api/agent/human-actions`
+}
+
+/**
+ * Returns durable requests that require a concrete action from the user
+ * @summary List pending HUMAN_ACTION requests
+ */
+export const listHumanActions = async ( options?: Parameters<typeof customFetch>[1]): Promise<HumanAction[]> => {
+
+  return customFetch<HumanAction[]>(getListHumanActionsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListHumanActionsQueryKey = () => {
+    return [
+    `/api/agent/human-actions`
+    ] as const;
+    }
+
+
+export const getListHumanActionsQueryOptions = <TData = Awaited<ReturnType<typeof listHumanActions>>, TError = ErrorType<unknown>>( options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listHumanActions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListHumanActionsQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listHumanActions>>> = ({ signal }) => listHumanActions({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listHumanActions>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ListHumanActionsQueryResult = NonNullable<Awaited<ReturnType<typeof listHumanActions>>>
+export type ListHumanActionsQueryError = ErrorType<unknown>
+
+
+/**
+ * @summary List pending HUMAN_ACTION requests
+ */
+
+export function useListHumanActions<TData = Awaited<ReturnType<typeof listHumanActions>>, TError = ErrorType<unknown>>(
+  options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof listHumanActions>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getListHumanActionsQueryOptions(options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCompleteHumanActionUrl = (requestId: string,) => {
+
+
+
+
+  return `/api/agent/human-actions/${requestId}/result`
+}
+
+/**
+ * @summary Submit the result of a HUMAN_ACTION
+ */
+export const completeHumanAction = async (requestId: string,
+    humanActionResultInput: HumanActionResultInput, options?: Parameters<typeof customFetch>[1]): Promise<AgentTaskResponse> => {
+
+  return customFetch<AgentTaskResponse>(getCompleteHumanActionUrl(requestId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(humanActionResultInput)
+  }
+);}
+
+
+
+
+
+export const getCompleteHumanActionMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeHumanAction>>, TError,{requestId: string;data: BodyType<HumanActionResultInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof completeHumanAction>>, TError,{requestId: string;data: BodyType<HumanActionResultInput>}, TContext> => {
+
+const mutationKey = ['completeHumanAction'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof completeHumanAction>>, {requestId: string;data: BodyType<HumanActionResultInput>}> = (props) => {
+          const {requestId,data} = props ?? {};
+
+          return  completeHumanAction(requestId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CompleteHumanActionMutationResult = NonNullable<Awaited<ReturnType<typeof completeHumanAction>>>
+    export type CompleteHumanActionMutationBody = BodyType<HumanActionResultInput>
+    export type CompleteHumanActionMutationError = ErrorType<void>
+
+    /**
+ * @summary Submit the result of a HUMAN_ACTION
+ */
+export const useCompleteHumanAction = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeHumanAction>>, TError,{requestId: string;data: BodyType<HumanActionResultInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof completeHumanAction>>,
+        TError,
+        {requestId: string;data: BodyType<HumanActionResultInput>},
+        TContext
+      > => {
+      return useMutation(getCompleteHumanActionMutationOptions(options));
     }
 

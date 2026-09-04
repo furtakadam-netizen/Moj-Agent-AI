@@ -21,8 +21,10 @@ export type ModelDecision =
     }
   | {
       decision: "human_required";
+      kind?: "HUMAN_APPROVAL" | "HUMAN_ACTION";
       reason: string;
       request: string;
+      expectedResult?: string;
       next: "wait";
     };
 
@@ -165,7 +167,7 @@ export class ModelDecisionValidationError extends Error {
 const decisionKeys: Record<ModelDecision["decision"], string[]> = {
   tool_call: ["decision", "tool", "input", "reason", "next"],
   final: ["decision", "response", "reason", "next"],
-  human_required: ["decision", "reason", "request", "next"],
+  human_required: ["decision", "kind", "reason", "request", "expectedResult", "next"],
 };
 
 const strictRecord = (value: unknown): Record<string, unknown> => {
@@ -231,10 +233,32 @@ export function parseModelDecision(value: unknown): ModelDecision {
   if (record.next !== "wait") {
     throw new ModelDecisionValidationError("human_required.next must be wait");
   }
+  const kind =
+    record.kind === undefined
+      ? "HUMAN_APPROVAL"
+      : record.kind === "HUMAN_APPROVAL" || record.kind === "HUMAN_ACTION"
+        ? record.kind
+        : undefined;
+  if (!kind) {
+    throw new ModelDecisionValidationError(
+      "human_required.kind must be HUMAN_APPROVAL or HUMAN_ACTION",
+    );
+  }
+  const expectedResult =
+    record.expectedResult === undefined
+      ? undefined
+      : requireText(record.expectedResult, "expectedResult");
+  if (kind === "HUMAN_ACTION" && !expectedResult) {
+    throw new ModelDecisionValidationError(
+      "HUMAN_ACTION requires expectedResult",
+    );
+  }
   return {
     decision,
+    kind,
     reason,
     request: requireText(record.request, "request"),
+    ...(expectedResult ? { expectedResult } : {}),
     next: "wait",
   };
 }
@@ -398,11 +422,16 @@ export async function generateModelDecision(
                 {
                   properties: {
                     decision: { const: "human_required" },
+                    kind: {
+                      type: "string",
+                      enum: ["HUMAN_APPROVAL", "HUMAN_ACTION"],
+                    },
                     reason: { type: "string" },
                     request: { type: "string" },
+                    expectedResult: { type: "string" },
                     next: { const: "wait" },
                   },
-                  required: ["decision", "reason", "request", "next"],
+                  required: ["decision", "kind", "reason", "request", "next"],
                   additionalProperties: false,
                 },
               ],

@@ -19,7 +19,9 @@ const ACTION_POLICIES: Readonly<Record<string, PolicyDecision>> = {
   "plan.synthesis": "allow",
   "plan.decision": "allow",
   "plan.human.review": "allow",
+  "plan.human.action": "allow",
   "human.decision": "allow",
+  "human.action.result": "allow",
 };
 
 export function evaluateActionPolicy(actionName: string): PolicyEvaluation {

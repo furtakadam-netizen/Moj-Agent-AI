@@ -152,10 +152,57 @@ paths:
           description: Task or waiting action not found
         "409":
           description: Decision cannot be applied
+  /agent/human-actions:
+    get:
+      operationId: listHumanActions
+      tags: [agent]
+      summary: List pending HUMAN_ACTION requests
+      description: Returns durable requests that require a concrete action from the user
+      responses:
+        "200":
+          description: Pending human actions
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/HumanAction"
+  /agent/human-actions/{requestId}/result:
+    post:
+      operationId: completeHumanAction
+      tags: [agent]
+      summary: Submit the result of a HUMAN_ACTION
+      parameters:
+        - $ref: "#/components/parameters/HumanActionRequestId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HumanActionResultInput"
+      responses:
+        "200":
+          description: Task after the human action result is submitted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentTaskResponse"
+        "400":
+          description: Invalid human action result
+        "404":
+          description: Human action request not found
+        "409":
+          description: Human action request cannot be completed
 components:
   parameters:
     PlanId:
       name: planId
+      in: path
+      required: true
+      schema:
+        type: string
+    HumanActionRequestId:
+      name: requestId
       in: path
       required: true
       schema:
@@ -454,4 +501,48 @@ components:
           minimum: 1000
           maximum: 86400000
       required: [decision, idempotencyKey]
+    HumanAction:
+      type: object
+      properties:
+        requestId:
+          type: string
+        planId:
+          type: string
+        stepId:
+          type: string
+        actionId:
+          type: string
+        kind:
+          type: string
+          enum: [HUMAN_ACTION]
+        status:
+          type: string
+          enum: [WAITING, COMPLETED, CANCELLED]
+        instruction:
+          type: string
+        reason:
+          type: string
+        expectedResult:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: [string, "null"]
+          format: date-time
+        result:
+          type: [string, "null"]
+      required: [requestId, planId, stepId, actionId, kind, status, instruction, reason, expectedResult, createdAt, completedAt, result]
+    HumanActionResultInput:
+      type: object
+      properties:
+        idempotencyKey:
+          type: string
+          minLength: 8
+          maxLength: 128
+        result:
+          type: string
+          minLength: 1
+          maxLength: 5000
+      required: [idempotencyKey, result]
 

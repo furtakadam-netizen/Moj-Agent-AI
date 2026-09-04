@@ -310,3 +310,49 @@ export interface AgentTaskDecisionInput {
   ttlMs?: number;
 }
 
+export type HumanActionKind = typeof HumanActionKind[keyof typeof HumanActionKind];
+
+
+export const HumanActionKind = {
+  HUMAN_ACTION: 'HUMAN_ACTION',
+} as const;
+
+export type HumanActionStatus = typeof HumanActionStatus[keyof typeof HumanActionStatus];
+
+
+export const HumanActionStatus = {
+  WAITING: 'WAITING',
+  COMPLETED: 'COMPLETED',
+  CANCELLED: 'CANCELLED',
+} as const;
+
+export interface HumanAction {
+  requestId: string;
+  planId: string;
+  stepId: string;
+  actionId: string;
+  kind: HumanActionKind;
+  status: HumanActionStatus;
+  instruction: string;
+  reason: string;
+  expectedResult: string;
+  createdAt: string;
+  /** @nullable */
+  completedAt: string | null;
+  /** @nullable */
+  result: string | null;
+}
+
+export interface HumanActionResultInput {
+  /**
+     * @minLength 8
+     * @maxLength 128
+     */
+  idempotencyKey: string;
+  /**
+     * @minLength 1
+     * @maxLength 5000
+     */
+  result: string;
+}
+

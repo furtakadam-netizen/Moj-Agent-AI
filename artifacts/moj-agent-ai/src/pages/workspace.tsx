@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'wouter';
-import { useGetAgentStatus, useHealthCheck, useSearchFlights, useCreateAgentTask, useDecideAgentTask, getGetAgentStatusQueryKey, getHealthCheckQueryKey } from '@workspace/api-client-react';
-import type { AgentMessageResponse, AgentTaskResponse, MemoryContext, FlightSearchResponse } from '@workspace/api-client-react';
+import { useGetAgentStatus, useHealthCheck, useSearchFlights, useCreateAgentTask, useDecideAgentTask, useListHumanActions, useCompleteHumanAction, getGetAgentStatusQueryKey, getHealthCheckQueryKey, getListHumanActionsQueryKey } from '@workspace/api-client-react';
+import type { AgentMessageResponse, AgentTaskResponse, MemoryContext, FlightSearchResponse, HumanAction } from '@workspace/api-client-react';
 import { ArrowUp, CalendarDays, Check, ChevronDown, FileText, LoaderCircle, LockKeyhole, MessageSquareText, Plane, RefreshCw, Search, Send, SlidersHorizontal, Terminal, UserRound, X, Zap, Activity } from 'lucide-react';
 import { AgentMark, AgentShell } from '@/components/agent-shell';
 
@@ -72,7 +72,7 @@ function MessageBubble({ item, onShowTools, onHumanDecision, decisionPending }: 
               <span className="rounded-full bg-primary/10 px-2 py-1 font-mono-app text-[9px] text-primary">{task.decision.decision}</span>
             </div>
             <p className="mt-2 text-xs leading-5 text-muted-foreground">{task.decision.response ?? task.decision.request ?? task.decision.reason}</p>
-            {task.decision.decision === 'human_required' && task.status === 'WAITING_HUMAN' && <div className="mt-3 flex flex-wrap gap-2">
+            {task.decision.decision === 'human_required' && task.status === 'WAITING_HUMAN' && !task.steps.some((step) => step.toolName === 'human.action' && step.status === 'WAITING_HUMAN') && <div className="mt-3 flex flex-wrap gap-2">
               <button type="button" disabled={decisionPending} onClick={() => onHumanDecision(task.planId, 'APPROVE')} className="rounded-lg bg-primary px-3 py-2 text-[10px] font-bold uppercase tracking-[0.08em] text-primary-foreground disabled:opacity-50" data-testid={`button-approve-${item.id}`}>Zatwierdź</button>
               <button type="button" disabled={decisionPending} onClick={() => onHumanDecision(task.planId, 'REJECT')} className="rounded-lg border border-destructive/25 px-3 py-2 text-[10px] font-bold uppercase tracking-[0.08em] text-destructive disabled:opacity-50" data-testid={`button-reject-${item.id}`}>Odrzuć</button>
             </div>}
@@ -125,6 +125,30 @@ function StatusPanel({ status, loading, error, onRetry }: { status?: { name: str
   </div>;
 }
 
+function HumanActionPanel({ actions, loading, submittingId, onSubmit }: { actions: HumanAction[]; loading: boolean; submittingId?: string; onSubmit: (requestId: string, result: string) => void }) {
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  if (loading) return <div className="rounded-[22px] border border-border bg-card p-5"><div className="h-4 w-40 animate-pulse rounded bg-muted" /><div className="mt-4 h-20 animate-pulse rounded-xl bg-muted" /></div>;
+  return <div className="rounded-[22px] border border-accent/35 bg-accent/5 p-5 shadow-xs" data-testid="panel-human-actions">
+    <div className="flex items-start justify-between gap-3">
+      <div><div className="font-mono-app text-[9px] uppercase tracking-[0.15em] text-accent-foreground">human gateway</div><h2 className="mt-1 font-display text-lg font-semibold">Czynności do wykonania</h2></div>
+      <span className="rounded-full bg-accent/20 px-2 py-1 font-mono-app text-[9px] text-accent-foreground">{actions.length}</span>
+    </div>
+    {actions.length === 0 ? <p className="mt-4 text-xs leading-5 text-muted-foreground">Brak oczekujących czynności. Agent poprosi tutaj, gdy potrzebna będzie Twoja pomoc.</p> : <div className="mt-4 space-y-4">
+      {actions.map((action) => {
+        const value = drafts[action.requestId] ?? '';
+        const submitting = submittingId === action.requestId;
+        return <form key={action.requestId} onSubmit={(event) => { event.preventDefault(); if (value.trim()) onSubmit(action.requestId, value.trim()); }} className="rounded-2xl border border-border bg-card p-4" data-testid={`human-action-${action.requestId}`}>
+          <div className="flex items-center justify-between gap-2"><span className="rounded-full bg-accent/20 px-2 py-1 font-mono-app text-[9px] uppercase tracking-[0.1em] text-accent-foreground">HUMAN_ACTION / WAITING</span><span className="font-mono-app text-[9px] text-muted-foreground">plan {action.planId.slice(0, 8)}</span></div>
+          <p className="mt-3 text-sm font-semibold leading-5">{action.instruction}</p>
+          <div className="mt-3 space-y-2 text-xs leading-5"><p><span className="font-semibold text-foreground">Dlaczego:</span> <span className="text-muted-foreground">{action.reason}</span></p><p><span className="font-semibold text-foreground">Agent oczekuje:</span> <span className="text-muted-foreground">{action.expectedResult}</span></p></div>
+          <label className="mt-4 block text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Przekaż wynik<textarea value={value} onChange={(event) => setDrafts((current) => ({ ...current, [action.requestId]: event.target.value }))} placeholder="Opisz, co udało Ci się zrobić lub odczytać..." rows={3} maxLength={5000} className="mt-1.5 w-full resize-y rounded-xl border border-input bg-background px-3 py-2.5 text-sm font-normal normal-case tracking-normal outline-none ring-accent/20 transition focus:ring-4" data-testid={`input-human-action-result-${action.requestId}`} /></label>
+          <button type="submit" disabled={!value.trim() || submitting} className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-accent py-2.5 text-xs font-bold text-accent-foreground transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50" data-testid={`button-complete-human-action-${action.requestId}`}>{submitting ? <LoaderCircle size={14} className="animate-spin" /> : <Check size={14} />} Zakończ czynność</button>
+        </form>;
+      })}
+    </div>}
+  </div>;
+}
+
 function FlightPanel({ onClose, onResult }: { onClose: () => void; onResult: (result: FlightSearchResponse) => void }) {
   const search = useSearchFlights();
   const [form, setForm] = useState({ origin: 'WAW', destination: 'BCN', departureDate: '2025-06-05', adults: '1' });
@@ -160,6 +184,8 @@ export default function Workspace() {
   const healthQuery = useHealthCheck({ query: { queryKey: getHealthCheckQueryKey(), retry: 1 } });
   const sendTask = useCreateAgentTask();
   const decideTask = useDecideAgentTask();
+  const humanActionsQuery = useListHumanActions({ query: { queryKey: getListHumanActionsQueryKey(), refetchOnMount: 'always', staleTime: 0 } });
+  const completeHumanAction = useCompleteHumanAction();
   const [messages, setMessages] = useState<ChatItem[]>(() =>
     conversationMemoryEnabled() ? readLocal<ChatItem[]>(CHAT_KEY, starterMessages) : starterMessages,
   );
@@ -170,6 +196,7 @@ export default function Workspace() {
   const [flightResult, setFlightResult] = useState<FlightSearchResponse>();
   const [toolResponse, setToolResponse] = useState<AgentMessageResponse>();
   const [sendError, setSendError] = useState('');
+  const [humanActionError, setHumanActionError] = useState('');
   const [retryRequest, setRetryRequest] = useState<{ message: string; idempotencyKey: string }>();
   const status = statusQuery.data;
   const suggestions = useMemo(() => ['Zaplanuj mi spokojny poranek', 'Co mam dziś najważniejszego?', 'Znajdź lot do Barcelony'], []);
@@ -189,6 +216,7 @@ export default function Workspace() {
     sendTask.mutate({ data: { message: clean, memory: context, idempotencyKey: request.idempotencyKey } }, {
       onSuccess: (task) => {
         setRetryRequest(undefined);
+        void humanActionsQuery.refetch();
         const response = task.finalResult ?? undefined;
         setMessages((current) => [...current, {
           id: `assistant-${Date.now()}`,
@@ -211,6 +239,21 @@ export default function Workspace() {
         task,
       } : item)),
       onError: () => setSendError('Nie udało się zapisać decyzji. Spróbuj ponownie.')
+    });
+  };
+  const handleHumanActionResult = (requestId: string, result: string) => {
+    setHumanActionError('');
+    completeHumanAction.mutate({ requestId, data: { result, idempotencyKey: crypto.randomUUID() } }, {
+      onSuccess: (task) => {
+        void humanActionsQuery.refetch();
+        setMessages((current) => current.map((item) => item.task?.planId === task.planId ? {
+          ...item,
+          content: task.finalResult?.reply ?? (task.status === 'WAITING_HUMAN' ? 'Zadanie nadal czeka na czynność człowieka.' : task.status === 'FAILED' ? 'Nie udało się wznowić zadania.' : 'Wynik czynności przekazano agentowi. Zadanie zostało wznowione.'),
+          response: task.finalResult ?? item.response,
+          task,
+        } : item));
+      },
+      onError: () => setHumanActionError('Nie udało się zapisać wyniku czynności. Spróbuj ponownie.')
     });
   };
 
@@ -241,7 +284,7 @@ export default function Workspace() {
             {showMemory && <div className="mt-3 rounded-xl border border-accent/25 bg-accent/10 px-3.5 py-3 text-[11px] leading-5 text-muted-foreground" data-testid="status-memory-preview"><span className="font-semibold text-accent-foreground">Agent otrzyma:</span> {memory.relevantNotes.length} notatk{memory.relevantNotes.length === 1 ? 'ę' : 'i'}, {memory.preferences.length} preferencj{memory.preferences.length === 1 ? 'ę' : 'i'} i ostatnie wiadomości. <Link href="/settings" className="font-semibold text-accent-foreground underline underline-offset-2" data-testid="link-memory-settings">Zmień zasady</Link></div>}
           </div>
         </section>
-        <div className="space-y-5 xl:pt-0"><StatusPanel status={status} loading={statusQuery.isLoading} error={statusQuery.isError} onRetry={() => statusQuery.refetch()} /><MemoryRail memory={memory} setMemory={setMemory} /></div>
+         <div className="space-y-5 xl:pt-0"><StatusPanel status={status} loading={statusQuery.isLoading} error={statusQuery.isError} onRetry={() => statusQuery.refetch()} /><HumanActionPanel actions={humanActionsQuery.data ?? []} loading={humanActionsQuery.isLoading} submittingId={completeHumanAction.isPending ? completeHumanAction.variables?.requestId : undefined} onSubmit={handleHumanActionResult} />{humanActionError && <div className="rounded-xl border border-destructive/20 bg-destructive/5 px-3 py-2.5 text-xs text-destructive" data-testid="text-human-action-error">{humanActionError}</div>}<MemoryRail memory={memory} setMemory={setMemory} /></div>
       </div>
       <div className="mt-6 flex flex-wrap items-center gap-2 animate-rise [animation-delay:200ms]"><span className="mr-1 font-mono-app text-[9px] uppercase tracking-[0.15em] text-muted-foreground">szybki start</span>{suggestions.map((suggestion) => <button type="button" key={suggestion} onClick={() => pickSuggestion(suggestion)} className="rounded-full border border-border bg-card px-3.5 py-2 text-xs text-muted-foreground shadow-xs transition hover:-translate-y-0.5 hover:border-primary/35 hover:text-foreground" data-testid={`button-suggestion-${suggestion.slice(0, 10).replaceAll(' ', '-').toLowerCase()}`}>{suggestion}</button>)}</div>
     </div>

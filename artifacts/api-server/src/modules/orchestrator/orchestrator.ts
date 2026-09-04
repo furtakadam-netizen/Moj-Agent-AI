@@ -23,6 +23,7 @@ import {
   IdempotencyConflictError,
   PolicyBypassError,
   executeHumanReviewAction,
+  executeHumanAction,
   executeModelDecisionAction,
   executePlanSynthesisAction,
   executeRegisteredToolAction,
@@ -36,6 +37,7 @@ import {
 } from "./planner";
 import { getRegisteredTool } from "../tools/tool-registry";
 import {
+  createHumanActionRequest,
   submitHumanDecision,
   type HumanDecision,
 } from "../human/human-gateway";
@@ -557,22 +559,97 @@ export async function runTaskPlan(
 
       if (modelDecision.decision === "human_required") {
         const humanActionKey = `plan:${plan.id}:human:${next.id}:${decisionSequence}`;
+        const isHumanAction = modelDecision.kind === "HUMAN_ACTION";
+        const humanPolicy = evaluateActionPolicy(
+          isHumanAction ? "plan.human.action" : "plan.human.review",
+        );
+        if (humanPolicy.decision !== "allow") {
+          throw new PolicyBypassError();
+        }
         try {
-          const humanPolicy = evaluateActionPolicy("plan.human.review");
-          if (humanPolicy.decision !== "allow") {
-            throw new PolicyBypassError();
+          if (isHumanAction) {
+            if (!modelDecision.expectedResult) {
+              throw new TaskStateConflictError(
+                "HUMAN_ACTION decision is missing expectedResult",
+              );
+            }
+            await executeHumanAction({
+              policyGrant: humanPolicy.grant,
+              idempotencyKey: humanActionKey,
+              instruction: modelDecision.request,
+              reason: modelDecision.reason,
+              expectedResult: modelDecision.expectedResult,
+            });
+          } else {
+            await executeHumanReviewAction({
+              policyGrant: humanPolicy.grant,
+              idempotencyKey: humanActionKey,
+              request: modelDecision.request,
+              reason: modelDecision.reason,
+            });
           }
-          await executeHumanReviewAction({
-            policyGrant: humanPolicy.grant,
-            idempotencyKey: humanActionKey,
-            request: modelDecision.request,
-            reason: modelDecision.reason,
-          });
         } catch (error) {
           if (!(error instanceof CorrectionRequiredError)) throw error;
           const humanActionId = await currentActionId(humanActionKey);
           if (!humanActionId) {
             throw new TaskStateConflictError("Human review action was not persisted");
+          }
+          if (isHumanAction) {
+            const { request } = await createHumanActionRequest({
+              policyGrant: humanPolicy.grant,
+              planId: plan.id,
+              stepId: next.id,
+              actionId: humanActionId,
+              instruction: modelDecision.request,
+              reason: modelDecision.reason,
+              expectedResult: modelDecision.expectedResult!,
+            });
+            if (next.stepType === PLAN_STEP_TYPE.SYNTHESIS) {
+              await db.insert(agentPlanSteps).values({
+                planId: plan.id,
+                sequence: Math.max(0, ...steps.map((step) => step.sequence)) + 1,
+                stepType: PLAN_STEP_TYPE.SYNTHESIS,
+                toolName: "final.synthesis",
+                input: { kind: "literal", value: {} },
+                dependencies: [next.sequence],
+                status: PLAN_STEP_STATUS.PENDING,
+              });
+            }
+            await persistDecision(
+              plan.id,
+              decisionSequence,
+              next.id,
+              generated,
+              humanActionId,
+            );
+            await updateStep(next.id, {
+              stepType: "human_action",
+              toolName: "human.action",
+              input: {
+                kind: "literal",
+                value: {
+                  requestId: request.requestId,
+                  instruction: modelDecision.request,
+                  reason: modelDecision.reason,
+                  expectedResult: modelDecision.expectedResult,
+                },
+              },
+              status: PLAN_STEP_STATUS.WAITING_HUMAN,
+              error: modelDecision.request,
+              actionId: humanActionId,
+            });
+            await updatePlan(plan.id, {
+              status: PLAN_STATUS.WAITING_HUMAN,
+              failureInfo: {
+                kind: "HUMAN_ACTION",
+                requestId: request.requestId,
+                stepId: next.id,
+                instruction: modelDecision.request,
+                reason: modelDecision.reason,
+                expectedResult: modelDecision.expectedResult,
+              },
+            });
+            return getTaskSnapshot(plan.id);
           }
           await persistDecision(
             plan.id,

@@ -41,6 +41,7 @@ export type PlanStepStatus =
 export const PLAN_STEP_TYPE = {
   TOOL: "tool",
   SYNTHESIS: "synthesis",
+  HUMAN_ACTION: "human_action",
 } as const;
 
 export type PlanStepType = (typeof PLAN_STEP_TYPE)[keyof typeof PLAN_STEP_TYPE];
@@ -124,7 +125,7 @@ export const agentPlanSteps = pgTable(
     index("agent_plan_steps_plan_id_idx").on(table.planId),
     check(
       "agent_plan_steps_valid_type",
-      sql`${table.stepType} IN ('tool', 'synthesis')`,
+      sql`${table.stepType} IN ('tool', 'synthesis', 'human_action')`,
     ),
     check(
       "agent_plan_steps_valid_status",
@@ -137,6 +138,52 @@ export const agentPlanSteps = pgTable(
     check(
       "agent_plan_steps_attempt_nonnegative",
       sql`${table.attempt} >= 0`,
+    ),
+  ],
+);
+
+export const humanActionRequests = pgTable(
+  "human_action_requests",
+  {
+    requestId: uuid("request_id").primaryKey().defaultRandom(),
+    planId: uuid("plan_id")
+      .notNull()
+      .references(() => agentPlans.id, { onDelete: "cascade" }),
+    stepId: uuid("step_id")
+      .notNull()
+      .references(() => agentPlanSteps.id, { onDelete: "cascade" }),
+    actionId: uuid("action_id")
+      .notNull()
+      .references(() => agentActions.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull().default("HUMAN_ACTION"),
+    status: text("status").notNull().default("WAITING"),
+    instruction: text("instruction").notNull(),
+    reason: text("reason").notNull(),
+    expectedResult: text("expected_result").notNull(),
+    result: jsonb("result"),
+    completionIdempotencyKey: text("completion_idempotency_key"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("human_action_requests_action_uidx").on(table.actionId),
+    uniqueIndex("human_action_requests_completion_key_uidx").on(
+      table.completionIdempotencyKey,
+    ),
+    index("human_action_requests_plan_status_idx").on(table.planId, table.status),
+    check(
+      "human_action_requests_valid_kind",
+      sql`${table.kind} = 'HUMAN_ACTION'`,
+    ),
+    check(
+      "human_action_requests_valid_status",
+      sql`${table.status} IN ('WAITING', 'COMPLETED', 'CANCELLED')`,
+    ),
+    check(
+      "human_action_requests_completed_fields",
+      sql`${table.status} <> 'COMPLETED' OR (${table.result} IS NOT NULL AND ${table.completedAt} IS NOT NULL AND ${table.completionIdempotencyKey} IS NOT NULL)`,
     ),
   ],
 );

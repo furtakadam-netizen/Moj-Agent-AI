@@ -325,3 +325,91 @@ export const DecideAgentTaskResponse = zod.object({
 })
 
 
+/**
+ * Returns durable requests that require a concrete action from the user
+ * @summary List pending HUMAN_ACTION requests
+ */
+export const ListHumanActionsResponseItem = zod.object({
+  "requestId": zod.string(),
+  "planId": zod.string(),
+  "stepId": zod.string(),
+  "actionId": zod.string(),
+  "kind": zod.enum(['HUMAN_ACTION']),
+  "status": zod.enum(['WAITING', 'COMPLETED', 'CANCELLED']),
+  "instruction": zod.string(),
+  "reason": zod.string(),
+  "expectedResult": zod.string(),
+  "createdAt": zod.coerce.date(),
+  "completedAt": zod.coerce.date().nullable(),
+  "result": zod.string().nullable()
+})
+export const ListHumanActionsResponse = zod.array(ListHumanActionsResponseItem)
+
+
+/**
+ * @summary Submit the result of a HUMAN_ACTION
+ */
+export const CompleteHumanActionParams = zod.object({
+  "requestId": zod.coerce.string()
+})
+
+export const completeHumanActionBodyIdempotencyKeyMin = 8;
+export const completeHumanActionBodyIdempotencyKeyMax = 128;
+
+export const completeHumanActionBodyResultMax = 5000;
+
+
+
+export const CompleteHumanActionBody = zod.object({
+  "idempotencyKey": zod.string().min(completeHumanActionBodyIdempotencyKeyMin).max(completeHumanActionBodyIdempotencyKeyMax),
+  "result": zod.string().min(1).max(completeHumanActionBodyResultMax)
+})
+
+export const CompleteHumanActionResponse = zod.object({
+  "planId": zod.string(),
+  "status": zod.enum(['PLANNING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'COMPLETED', 'FAILED', 'CANCELLED']),
+  "originalRequest": zod.string(),
+  "planVersion": zod.number(),
+  "currentStep": zod.number(),
+  "decision": zod.object({
+  "decision": zod.enum(['tool_call', 'final', 'human_required']),
+  "tool": zod.string().nullable(),
+  "reason": zod.string(),
+  "response": zod.string().nullable(),
+  "request": zod.string().nullable(),
+  "source": zod.enum(['model', 'fallback']),
+  "createdAt": zod.coerce.date()
+}).nullable(),
+  "steps": zod.array(zod.object({
+  "id": zod.string(),
+  "sequence": zod.number(),
+  "toolName": zod.string(),
+  "status": zod.enum(['PENDING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'COMPLETED', 'FAILED', 'SKIPPED', 'CANCELLED']),
+  "attempt": zod.number(),
+  "result": zod.record(zod.string(), zod.unknown()).nullable(),
+  "error": zod.string().nullable(),
+  "actionId": zod.string().nullable(),
+  "startedAt": zod.coerce.date().nullable(),
+  "completedAt": zod.coerce.date().nullable()
+})),
+  "finalResult": zod.object({
+  "reply": zod.string(),
+  "intent": zod.enum(['travel_search', 'general', 'unclear']),
+  "toolResults": zod.array(zod.object({
+  "tool": zod.string(),
+  "label": zod.string(),
+  "status": zod.enum(['completed', 'demo', 'limited']),
+  "summary": zod.string(),
+  "data": zod.record(zod.string(), zod.unknown())
+})),
+  "memoryUsed": zod.number(),
+  "memoryPolicy": zod.string()
+}).nullable(),
+  "failureInfo": zod.record(zod.string(), zod.unknown()).nullable(),
+  "cancellationInfo": zod.record(zod.string(), zod.unknown()).nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "completedAt": zod.coerce.date().nullable()
+})
+
+

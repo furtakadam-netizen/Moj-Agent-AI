@@ -8,6 +8,7 @@ import {
   agentPlans,
   agentTasks,
   db,
+  humanActionRequests,
 } from "@workspace/db";
 import { eq, inArray } from "drizzle-orm";
 import type { MemoryContext } from "@workspace/api-zod";
@@ -17,6 +18,8 @@ import {
   PolicyBypassError,
 } from "../actions/action-gateway";
 import {
+  completeHumanAction,
+  listPendingHumanActions,
   submitHumanDecision,
 } from "../human/human-gateway";
 import { evaluateActionPolicy } from "../policy/policy-engine";
@@ -495,7 +498,11 @@ test("model human_required enters Human Gateway and continues after approval", a
     memory,
     idempotencyKey: key,
   });
-  assert.equal(waiting.status, "WAITING_HUMAN");
+  if (waiting.status !== "WAITING_HUMAN") {
+    throw new Error(
+      JSON.stringify({ failureInfo: waiting.failureInfo, steps: waiting.steps }),
+    );
+  }
   assert.equal(waiting.decision?.decision, "human_required");
   const waitingStep = waiting.steps.find((step) => step.status === "WAITING_HUMAN");
   assert.ok(waitingStep?.actionId);
@@ -508,6 +515,104 @@ test("model human_required enters Human Gateway and continues after approval", a
   });
   assert.equal(continued.status, "COMPLETED");
   assert.equal(continued.finalResult?.reply, "Kontynuuję po decyzji użytkownika.");
+  actionKeys.push(`plan:${waiting.planId}:decision:1`);
+  actionKeys.push(`plan:${waiting.planId}:decision:2`);
+  actionKeys.push(`plan:${waiting.planId}:human:${waitingStep?.id}:1`);
+  for (const step of continued.steps) {
+    actionKeys.push(`plan:${continued.planId}:step:${step.id}`);
+  }
+});
+
+test("HUMAN_ACTION persists, accepts a result, and resumes the same plan", async () => {
+  const key = `orchestrator-human-action-${randomUUID()}`;
+  planKeys.push(key);
+  let resumed = false;
+  setModelDecisionProviderForTests((context) => {
+    if (!resumed) {
+      return {
+        decision: "human_required",
+        kind: "HUMAN_ACTION",
+        reason: "Agent potrzebuje informacji widocznej tylko u użytkownika.",
+        request: "Zaloguj się do usługi i odczytaj kod widoczny na ekranie.",
+        expectedResult: "Przekaż agentowi odczytany kod.",
+        next: "wait",
+      };
+    }
+    assert.ok(
+      context.stepResults.some(
+        (step) =>
+          step.toolName === "human.action" &&
+          JSON.stringify(step.result).includes("kod-odczytany-123"),
+      ),
+    );
+    return {
+      decision: "final",
+      response: "Mam wynik czynności człowieka i mogę zakończyć zadanie.",
+      reason: "Wynik został przekazany do kontekstu decyzji.",
+      next: "stop",
+    };
+  });
+
+  const waiting = await createTaskPlan({
+    message: "Sprawdź informację wymagającą mojego zalogowania.",
+    memory,
+    idempotencyKey: key,
+  });
+  if (waiting.status !== "WAITING_HUMAN") {
+    throw new Error(
+      JSON.stringify({ failureInfo: waiting.failureInfo, steps: waiting.steps }),
+    );
+  }
+  const waitingStep = waiting.steps.find((step) => step.status === "WAITING_HUMAN");
+  assert.ok(waitingStep?.actionId);
+  assert.equal(waitingStep?.toolName, "human.action");
+
+  const pending = await listPendingHumanActions();
+  const request = pending.find((item) => item.planId === waiting.planId);
+  assert.ok(request);
+  assert.equal(request?.kind, "HUMAN_ACTION");
+  assert.equal(request?.status, "WAITING");
+  assert.equal(request?.stepId, waitingStep?.id);
+  assert.match(request?.instruction ?? "", /Zaloguj/);
+  assert.match(request?.expectedResult ?? "", /kod/);
+
+  const afterRestart = await getTaskSnapshot(waiting.planId);
+  assert.equal(afterRestart.status, "WAITING_HUMAN");
+  assert.equal(
+    afterRestart.steps.find((step) => step.id === waitingStep?.id)?.status,
+    "WAITING_HUMAN",
+  );
+
+  const humanPolicy = evaluateActionPolicy("human.action.result");
+  assert.equal(humanPolicy.decision, "allow");
+  if (humanPolicy.decision !== "allow" || !request) {
+    throw new Error("human action result policy denied");
+  }
+  resumed = true;
+  await completeHumanAction({
+    policyGrant: humanPolicy.grant,
+    requestId: request.requestId,
+    idempotencyKey: `human-result-${randomUUID()}`,
+    result: "kod-odczytany-123",
+  });
+  const storedRequest = (
+    await db
+      .select()
+      .from(humanActionRequests)
+      .where(eq(humanActionRequests.requestId, request.requestId))
+  )[0];
+  assert.equal(storedRequest?.status, "COMPLETED");
+  assert.equal(storedRequest?.result, "kod-odczytany-123");
+  assert.ok(storedRequest?.completedAt);
+
+  const continued = await (await import("./orchestrator")).runTaskPlan(waiting.planId);
+  assert.equal(continued.status, "COMPLETED");
+  assert.equal(
+    continued.steps.find((step) => step.id === waitingStep?.id)?.status,
+    "COMPLETED",
+  );
+  assert.equal(continued.steps.some((step) => step.toolName === "final.synthesis"), true);
+
   actionKeys.push(`plan:${waiting.planId}:decision:1`);
   actionKeys.push(`plan:${waiting.planId}:decision:2`);
   actionKeys.push(`plan:${waiting.planId}:human:${waitingStep?.id}:1`);
