@@ -18,6 +18,20 @@ export const AgentStatusState = {
   limited: 'limited',
 } as const;
 
+export type LocalCapability = typeof LocalCapability[keyof typeof LocalCapability];
+
+
+export const LocalCapability = {
+  localecho: 'local.echo',
+  localsystem_info: 'local.system_info',
+  localfileslist: 'local.files.list',
+  localfilesread: 'local.files.read',
+  localfileswrite: 'local.files.write',
+  localclipboardread: 'local.clipboard.read',
+  localclipboardwrite: 'local.clipboard.write',
+  localnotification: 'local.notification',
+} as const;
+
 export type AgentToolState = typeof AgentToolState[keyof typeof AgentToolState];
 
 
@@ -37,7 +51,7 @@ export interface AgentStatus {
   name: string;
   state: AgentStatusState;
   privacy: string;
-  capabilities: string[];
+  capabilities: LocalCapability[];
   tools: AgentTool[];
 }
 
@@ -357,4 +371,86 @@ export interface HumanActionResultInput {
      */
   result: string;
 }
+
+export type LocalDeviceRegistrationInputOwnerScope = typeof LocalDeviceRegistrationInputOwnerScope[keyof typeof LocalDeviceRegistrationInputOwnerScope];
+
+
+export const LocalDeviceRegistrationInputOwnerScope = {
+  anonymous: 'anonymous',
+} as const;
+
+export interface LocalDeviceRegistrationInput {
+  /** @minLength 1 */
+  name: string;
+  /** @minLength 1 */
+  platform: string;
+  capabilities: LocalCapability[];
+  ownerScope?: LocalDeviceRegistrationInputOwnerScope;
+}
+
+export type LocalDeviceStatus = typeof LocalDeviceStatus[keyof typeof LocalDeviceStatus];
+
+
+export const LocalDeviceStatus = {
+  ONLINE: 'ONLINE',
+  OFFLINE: 'OFFLINE',
+  DISABLED: 'DISABLED',
+} as const;
+
+export interface LocalDevice {
+  deviceId: string;
+  ownerScope: string;
+  name: string;
+  platform: string;
+  status: LocalDeviceStatus;
+  capabilities: string[];
+  createdAt: string;
+  /** @nullable */
+  lastSeenAt: string | null;
+}
+
+export interface LocalDeviceRegistration {
+  device: LocalDevice;
+  token: string;
+  tokenWarning: string;
+}
+
+export interface LocalDeviceHeartbeatInput {
+  platform?: string;
+  capabilities?: LocalCapability[];
+}
+
+export type LocalActionClaimInput = { [key: string]: unknown };
+
+export interface LocalActionClaim {
+  actionId: string;
+  planId: string;
+  stepId: string;
+  capability: LocalCapability;
+  input: LocalActionClaimInput;
+  /** @nullable */
+  claimedAt: string | null;
+  claimToken: string;
+}
+
+export type LocalActionResultInputStatus = typeof LocalActionResultInputStatus[keyof typeof LocalActionResultInputStatus];
+
+
+export const LocalActionResultInputStatus = {
+  COMPLETED: 'COMPLETED',
+  FAILED: 'FAILED',
+} as const;
+
+export type LocalActionResultInputResult = { [key: string]: unknown };
+
+export interface LocalActionResultInput {
+  claimToken: string;
+  status: LocalActionResultInputStatus;
+  result?: LocalActionResultInputResult;
+  error?: string;
+}
+
+export type ClaimLocalAction200 = {
+  action: LocalActionClaim | null;
+};
 

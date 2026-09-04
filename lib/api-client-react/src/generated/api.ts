@@ -26,11 +26,17 @@ import type {
   AgentTaskDecisionInput,
   AgentTaskInput,
   AgentTaskResponse,
+  ClaimLocalAction200,
   FlightSearchInput,
   FlightSearchResponse,
   HealthStatus,
   HumanAction,
-  HumanActionResultInput
+  HumanActionResultInput,
+  LocalActionResultInput,
+  LocalDevice,
+  LocalDeviceHeartbeatInput,
+  LocalDeviceRegistration,
+  LocalDeviceRegistrationInput
 } from './api.schemas';
 
 import { customFetch } from '../custom-fetch';
@@ -729,5 +735,300 @@ export const useCompleteHumanAction = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getCompleteHumanActionMutationOptions(options));
+    }
+
+export const getRegisterLocalDeviceUrl = () => {
+
+
+
+
+  return `/api/agent/devices/register`
+}
+
+/**
+ * Registers a device and returns its bearer token once
+ * @summary Register a local device
+ */
+export const registerLocalDevice = async (localDeviceRegistrationInput: LocalDeviceRegistrationInput, options?: Parameters<typeof customFetch>[1]): Promise<LocalDeviceRegistration> => {
+
+  return customFetch<LocalDeviceRegistration>(getRegisterLocalDeviceUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(localDeviceRegistrationInput)
+  }
+);}
+
+
+
+
+
+export const getRegisterLocalDeviceMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof registerLocalDevice>>, TError,{data: BodyType<LocalDeviceRegistrationInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof registerLocalDevice>>, TError,{data: BodyType<LocalDeviceRegistrationInput>}, TContext> => {
+
+const mutationKey = ['registerLocalDevice'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof registerLocalDevice>>, {data: BodyType<LocalDeviceRegistrationInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  registerLocalDevice(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type RegisterLocalDeviceMutationResult = NonNullable<Awaited<ReturnType<typeof registerLocalDevice>>>
+    export type RegisterLocalDeviceMutationBody = BodyType<LocalDeviceRegistrationInput>
+    export type RegisterLocalDeviceMutationError = ErrorType<void>
+
+    /**
+ * @summary Register a local device
+ */
+export const useRegisterLocalDevice = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof registerLocalDevice>>, TError,{data: BodyType<LocalDeviceRegistrationInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof registerLocalDevice>>,
+        TError,
+        {data: BodyType<LocalDeviceRegistrationInput>},
+        TContext
+      > => {
+      return useMutation(getRegisterLocalDeviceMutationOptions(options));
+    }
+
+export const getHeartbeatLocalDeviceUrl = (deviceId: string,) => {
+
+
+
+
+  return `/api/agent/devices/${deviceId}/heartbeat`
+}
+
+/**
+ * @summary Send a local device heartbeat
+ */
+export const heartbeatLocalDevice = async (deviceId: string,
+    localDeviceHeartbeatInput?: LocalDeviceHeartbeatInput, options?: Parameters<typeof customFetch>[1]): Promise<LocalDevice> => {
+
+  return customFetch<LocalDevice>(getHeartbeatLocalDeviceUrl(deviceId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(localDeviceHeartbeatInput)
+  }
+);}
+
+
+
+
+
+export const getHeartbeatLocalDeviceMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof heartbeatLocalDevice>>, TError,{deviceId: string;data?: BodyType<LocalDeviceHeartbeatInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof heartbeatLocalDevice>>, TError,{deviceId: string;data?: BodyType<LocalDeviceHeartbeatInput>}, TContext> => {
+
+const mutationKey = ['heartbeatLocalDevice'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof heartbeatLocalDevice>>, {deviceId: string;data?: BodyType<LocalDeviceHeartbeatInput>}> = (props) => {
+          const {deviceId,data} = props ?? {};
+
+          return  heartbeatLocalDevice(deviceId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type HeartbeatLocalDeviceMutationResult = NonNullable<Awaited<ReturnType<typeof heartbeatLocalDevice>>>
+    export type HeartbeatLocalDeviceMutationBody = BodyType<LocalDeviceHeartbeatInput> | undefined
+    export type HeartbeatLocalDeviceMutationError = ErrorType<void>
+
+    /**
+ * @summary Send a local device heartbeat
+ */
+export const useHeartbeatLocalDevice = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof heartbeatLocalDevice>>, TError,{deviceId: string;data?: BodyType<LocalDeviceHeartbeatInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof heartbeatLocalDevice>>,
+        TError,
+        {deviceId: string;data?: BodyType<LocalDeviceHeartbeatInput>},
+        TContext
+      > => {
+      return useMutation(getHeartbeatLocalDeviceMutationOptions(options));
+    }
+
+export const getClaimLocalActionUrl = (deviceId: string,) => {
+
+
+
+
+  return `/api/agent/devices/${deviceId}/actions/next`
+}
+
+/**
+ * @summary Claim the next queued local action
+ */
+export const claimLocalAction = async (deviceId: string, options?: Parameters<typeof customFetch>[1]): Promise<ClaimLocalAction200> => {
+
+  return customFetch<ClaimLocalAction200>(getClaimLocalActionUrl(deviceId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getClaimLocalActionQueryKey = (deviceId: string,) => {
+    return [
+    `/api/agent/devices/${deviceId}/actions/next`
+    ] as const;
+    }
+
+
+export const getClaimLocalActionQueryOptions = <TData = Awaited<ReturnType<typeof claimLocalAction>>, TError = ErrorType<void>>(deviceId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof claimLocalAction>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getClaimLocalActionQueryKey(deviceId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof claimLocalAction>>> = ({ signal }) => claimLocalAction(deviceId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: deviceId !== null && deviceId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof claimLocalAction>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type ClaimLocalActionQueryResult = NonNullable<Awaited<ReturnType<typeof claimLocalAction>>>
+export type ClaimLocalActionQueryError = ErrorType<void>
+
+
+/**
+ * @summary Claim the next queued local action
+ */
+
+export function useClaimLocalAction<TData = Awaited<ReturnType<typeof claimLocalAction>>, TError = ErrorType<void>>(
+ deviceId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof claimLocalAction>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getClaimLocalActionQueryOptions(deviceId,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getCompleteLocalActionUrl = (deviceId: string,
+    actionId: string,) => {
+
+
+
+
+  return `/api/agent/devices/${deviceId}/actions/${actionId}/result`
+}
+
+/**
+ * @summary Submit a local action result
+ */
+export const completeLocalAction = async (deviceId: string,
+    actionId: string,
+    localActionResultInput: LocalActionResultInput, options?: Parameters<typeof customFetch>[1]): Promise<void> => {
+
+  return customFetch<void>(getCompleteLocalActionUrl(deviceId,actionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(localActionResultInput)
+  }
+);}
+
+
+
+
+
+export const getCompleteLocalActionMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeLocalAction>>, TError,{deviceId: string;actionId: string;data: BodyType<LocalActionResultInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof completeLocalAction>>, TError,{deviceId: string;actionId: string;data: BodyType<LocalActionResultInput>}, TContext> => {
+
+const mutationKey = ['completeLocalAction'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof completeLocalAction>>, {deviceId: string;actionId: string;data: BodyType<LocalActionResultInput>}> = (props) => {
+          const {deviceId,actionId,data} = props ?? {};
+
+          return  completeLocalAction(deviceId,actionId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CompleteLocalActionMutationResult = NonNullable<Awaited<ReturnType<typeof completeLocalAction>>>
+    export type CompleteLocalActionMutationBody = BodyType<LocalActionResultInput>
+    export type CompleteLocalActionMutationError = ErrorType<void>
+
+    /**
+ * @summary Submit a local action result
+ */
+export const useCompleteLocalAction = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof completeLocalAction>>, TError,{deviceId: string;actionId: string;data: BodyType<LocalActionResultInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof completeLocalAction>>,
+        TError,
+        {deviceId: string;actionId: string;data: BodyType<LocalActionResultInput>},
+        TContext
+      > => {
+      return useMutation(getCompleteLocalActionMutationOptions(options));
     }
 

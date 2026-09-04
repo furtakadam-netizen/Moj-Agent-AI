@@ -25,7 +25,7 @@ export const GetAgentStatusResponse = zod.object({
   "name": zod.string(),
   "state": zod.enum(['ready', 'working', 'limited']),
   "privacy": zod.string(),
-  "capabilities": zod.array(zod.string()),
+  "capabilities": zod.array(zod.enum(['local.echo', 'local.system_info', 'local.files.list', 'local.files.read', 'local.files.write', 'local.clipboard.read', 'local.clipboard.write', 'local.notification'])),
   "tools": zod.array(zod.object({
   "id": zod.string(),
   "label": zod.string(),
@@ -411,5 +411,98 @@ export const CompleteHumanActionResponse = zod.object({
   "updatedAt": zod.coerce.date(),
   "completedAt": zod.coerce.date().nullable()
 })
+
+
+/**
+ * Registers a device and returns its bearer token once
+ * @summary Register a local device
+ */
+
+
+
+
+export const RegisterLocalDeviceBody = zod.object({
+  "name": zod.string().min(1),
+  "platform": zod.string().min(1),
+  "capabilities": zod.array(zod.enum(['local.echo', 'local.system_info', 'local.files.list', 'local.files.read', 'local.files.write', 'local.clipboard.read', 'local.clipboard.write', 'local.notification'])),
+  "ownerScope": zod.enum(['anonymous']).optional()
+})
+
+export const RegisterLocalDeviceResponse = zod.object({
+  "device": zod.object({
+  "deviceId": zod.string(),
+  "ownerScope": zod.string(),
+  "name": zod.string(),
+  "platform": zod.string(),
+  "status": zod.enum(['ONLINE', 'OFFLINE', 'DISABLED']),
+  "capabilities": zod.array(zod.string()),
+  "createdAt": zod.coerce.date(),
+  "lastSeenAt": zod.coerce.date().nullable()
+}),
+  "token": zod.string(),
+  "tokenWarning": zod.string()
+})
+
+
+/**
+ * @summary Send a local device heartbeat
+ */
+export const HeartbeatLocalDeviceParams = zod.object({
+  "deviceId": zod.coerce.string()
+})
+
+export const HeartbeatLocalDeviceBody = zod.object({
+  "platform": zod.string().optional(),
+  "capabilities": zod.array(zod.enum(['local.echo', 'local.system_info', 'local.files.list', 'local.files.read', 'local.files.write', 'local.clipboard.read', 'local.clipboard.write', 'local.notification'])).optional()
+})
+
+export const HeartbeatLocalDeviceResponse = zod.object({
+  "deviceId": zod.string(),
+  "ownerScope": zod.string(),
+  "name": zod.string(),
+  "platform": zod.string(),
+  "status": zod.enum(['ONLINE', 'OFFLINE', 'DISABLED']),
+  "capabilities": zod.array(zod.string()),
+  "createdAt": zod.coerce.date(),
+  "lastSeenAt": zod.coerce.date().nullable()
+})
+
+
+/**
+ * @summary Claim the next queued local action
+ */
+export const ClaimLocalActionParams = zod.object({
+  "deviceId": zod.coerce.string()
+})
+
+export const ClaimLocalActionResponse = zod.object({
+  "action": zod.object({
+  "actionId": zod.string(),
+  "planId": zod.string(),
+  "stepId": zod.string(),
+  "capability": zod.enum(['local.echo', 'local.system_info', 'local.files.list', 'local.files.read', 'local.files.write', 'local.clipboard.read', 'local.clipboard.write', 'local.notification']),
+  "input": zod.record(zod.string(), zod.unknown()),
+  "claimedAt": zod.coerce.date().nullable(),
+  "claimToken": zod.string()
+}).nullable()
+})
+
+
+/**
+ * @summary Submit a local action result
+ */
+export const CompleteLocalActionParams = zod.object({
+  "deviceId": zod.coerce.string(),
+  "actionId": zod.coerce.string()
+})
+
+export const CompleteLocalActionBody = zod.object({
+  "claimToken": zod.string(),
+  "status": zod.enum(['COMPLETED', 'FAILED']),
+  "result": zod.record(zod.string(), zod.unknown()).optional(),
+  "error": zod.string().optional()
+})
+
+export const CompleteLocalActionResponse = zod.unknown()
 
 

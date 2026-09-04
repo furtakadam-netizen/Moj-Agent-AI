@@ -309,6 +309,7 @@ components:
       required: true
       schema:
         type: string
+  securitySchemes:
     localDeviceBearer:
       type: http
       scheme: bearer

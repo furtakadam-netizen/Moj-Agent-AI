@@ -7,14 +7,24 @@
     "icon": "./assets/images/icon.png",
     "scheme": "moj-agent-android",
     "userInterfaceStyle": "automatic",
-    "ios": {
-      "supportsTablet": false
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/icon.png",
+        "backgroundColor": "#131825"
+      }
     },
-    "android": {},
+    "splash": {
+      "image": "./assets/images/icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#f6f1e9"
+    },
     "web": {
       "favicon": "./assets/images/icon.png"
     },
-    "plugins": ["expo-router"],
+    "plugins": [
+      "expo-router",
+      "expo-secure-store"
+    ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true

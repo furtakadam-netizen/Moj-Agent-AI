@@ -53,5 +53,10 @@
     "typescript": "~6.0.3",
     "zod": "catalog:",
     "zod-validation-error": "^3.4.0"
+  },
+  "dependencies": {
+    "expo-application": "~57.0.2",
+    "expo-device": "~57.0.1",
+    "expo-secure-store": "~57.0.3"
   }
 }

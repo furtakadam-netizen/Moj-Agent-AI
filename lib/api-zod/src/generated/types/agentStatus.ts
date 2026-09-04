@@ -7,11 +7,12 @@
  */
 import type { AgentStatusState } from './agentStatusState';
 import type { AgentTool } from './agentTool';
+import type { LocalCapability } from './localCapability';
 
 export interface AgentStatus {
   name: string;
   state: AgentStatusState;
   privacy: string;
-  capabilities: string[];
+  capabilities: LocalCapability[];
   tools: AgentTool[];
 }
