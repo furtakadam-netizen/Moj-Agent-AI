@@ -228,8 +228,7 @@ test("non-retryable execution errors are terminal while other retry behavior rem
       { maxAttempts: 3 },
     ),
     (error: unknown) =>
-      error instanceof CorrectionRequiredError &&
-      error.strategy === "ABORT" &&
+      error instanceof Error &&
       error.message === "Permanent provider configuration error",
   );
   assert.equal(executions, 1);
@@ -240,6 +239,23 @@ test("non-retryable execution errors are terminal while other retry behavior rem
   assert.ok(action);
   assert.equal(action.attempts, 1);
   assert.equal(action.correctionStrategy, "ABORT");
+  await assert.rejects(
+    runPersistentAction(
+      key,
+      "test.non-retryable",
+      async () => {
+        executions += 1;
+        throw new Error("The terminal action must not execute again");
+      },
+      verifier,
+      { maxAttempts: 3 },
+    ),
+    (error: unknown) =>
+      error instanceof CorrectionRequiredError &&
+      error.strategy === "ABORT" &&
+      error.message === "Permanent provider configuration error",
+  );
+  assert.equal(executions, 1);
 });
 
 test("replays when the idempotency key and payload are identical", async () => {
