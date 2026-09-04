@@ -1,0 +1,446 @@
+Napraw następną konkretną barierę ujawnioną przez REALNĄ PRÓBĘ 5.
+
+ZASADA PRACY
+
+TY PISZESZ KOD.
+MY TESTUJEMY.
+
+Po implementacji:
+
+* minimalny typecheck/compile;
+* raport;
+* STOP.
+
+NIE wykonuj:
+
+* testu Samsunga;
+* E2E;
+* live web;
+* web.search/web.fetch na żywo;
+* controlled tests;
+* mocked tests;
+* pełnego suite;
+* szerokiego audytu.
+
+⸻
+
+NADRZĘDNA ZASADA PROJEKTU
+
+AGENT JEST DECYZYJNY.
+
+CZŁOWIEK TYLKO POKONUJE OGRANICZENIA, KTÓRYCH AGENT SAM NIE MOŻE POKONAĆ.
+
+Agent ma sam:
+
+* interpretować cel;
+* planować;
+* wybierać strategię;
+* wybierać narzędzia;
+* zmieniać strategię;
+* wybierać alternatywne źródła;
+* podejmować decyzje;
+* oceniać evidence;
+* korygować działania;
+* decydować o następnym kroku.
+
+Human Gateway NIE jest domyślnym fallbackiem po nieudanym narzędziu.
+
+Human Gateway jest execution capability ostatniego sensownego poziomu, gdy istnieje rzeczywista bariera wymagająca człowieka.
+
+Schemat:
+
+AGENT
+→ próbuje sam
+→ napotyka problem
+→ diagnozuje rodzaj bariery
+→ jeśli istnieje autonomiczna alternatywa: SAM JĄ WYBIERA
+→ jeśli brak autonomicznej drogi i człowiek rzeczywiście może usunąć barierę: HUMAN_ACTION
+→ człowiek wykonuje konkretną czynność
+→ RESULT
+→ sterowanie wraca do AGENTA.
+
+⸻
+
+WYNIK REALNEJ PRÓBY 5
+
+Po ostatniej poprawce false COMPLETED zniknął.
+
+To jest postęp.
+
+Plan NIE zakończył się fałszywym sukcesem.
+
+Realny przebieg:
+
+web.search
+→ synteza
+→ web.fetch
+
+następnie:
+
+PLAN / WAITING HUMAN
+
+Agent wcześniej wygenerował:
+
+DECYZJA / FALLBACK tool_call
+
+z intencją pobrania konkretnego źródła.
+
+Czyli obecny Research Completion / candidate evidence zatrzymał złą finalizację.
+
+NIE COFAJ TEGO.
+
+Nowa bariera:
+
+zwykły research internetowy przeszedł do WAITING_HUMAN.
+
+⸻
+
+GŁÓWNE ZADANIE
+
+Znajdź DOKŁADNĄ przyczynę:
+
+web.fetch / research
+→ WAITING_HUMAN
+
+w tej ścieżce runtime.
+
+Nie zakładaj z góry, że Human Gateway jest błędny.
+
+Najpierw ustal:
+
+1. jaki dokładnie wynik/error/barrier otrzymał web.fetch;
+2. gdzie został sklasyfikowany;
+3. dlaczego orchestrator zdecydował REQUEST_HUMAN / WAITING_HUMAN;
+4. czy była dostępna autonomiczna alternatywa;
+5. czy system w ogóle próbował ją rozważyć.
+
+Napraw przyczynę, nie objaw.
+
+⸻
+
+BARRIER CLASSIFICATION
+
+Wprowadź lub doprecyzuj minimalną klasyfikację barier, zgodną z istniejącą architekturą.
+
+Nie buduj dużego frameworka.
+
+Potrzebujemy rozróżnić co najmniej logicznie:
+
+A. RETRYABLE / ALTERNATIVE-SOURCE BARRIER
+
+Przykłady:
+
+* nieużyteczna strona;
+* brak wymaganych danych;
+* dead URL;
+* timeout;
+* transient HTTP failure;
+* parsing failure;
+* strona kategorii zamiast produktu;
+* source nie potwierdza candidate;
+* insufficient entity evidence;
+* pojedynczy retailer blokuje fetch;
+* 404/5xx;
+* inne źródło może dostarczyć tych samych danych.
+
+Tutaj:
+
+NIE HUMAN.
+
+Agent powinien sam:
+
+→ zmienić URL
+→ zmienić source/domain
+→ wykonać nowe query
+→ znaleźć innego sprzedawcę/producenta
+→ spróbować innej dostępnej capability.
+
+W ramach istniejących budżetów.
+
+B. HUMAN-REMOVABLE HARD BARRIER
+
+Przykłady:
+
+* CAPTCHA wymagająca człowieka;
+* MFA;
+* interaktywny login użytkownika;
+* zgoda prawna wymagająca człowieka;
+* fizyczne działanie;
+* dostęp do urządzenia niedostępny agentowi;
+* informacja możliwa do uzyskania wyłącznie od użytkownika.
+
+Tutaj:
+
+HUMAN_ACTION jest poprawne.
+
+C. NON-HUMAN / TERMINAL BARRIER
+
+Przykłady:
+
+* permanent quota providera;
+* brak capability;
+* polityka zabrania działania;
+* człowiek nie może sensownie naprawić problemu;
+* budżet researchu został wyczerpany.
+
+Tutaj nie pytaj człowieka o wykonanie bezsensownej czynności.
+
+W zależności od sytuacji:
+
+→ alternative capability
+albo
+→ PARTIAL_RESULT / FAILED z prawdziwym powodem.
+
+⸻
+
+AUTONOMOUS RECOVERY
+
+Przed HUMAN_ACTION system powinien odpowiedzieć na pytanie:
+
+„Czy istnieje inna dostępna droga, którą agent może sam spróbować?”
+
+Jeżeli TAK:
+
+agent wybiera ją sam.
+
+Przykład:
+
+retailer A blokuje fetch
+→ search/fetch retailer B
+
+NIE:
+
+retailer A blokuje fetch
+→ człowiek.
+
+⸻
+
+SOURCE FAILOVER
+
+Dla researchu webowego dodaj minimalny source failover wykorzystujący istniejące mechanizmy:
+
+* visited URLs;
+* query dedup;
+* domain diversity;
+* attempts;
+* ResearchState;
+* missing/partial requirements.
+
+Jeżeli konkretne źródło nie dostarcza evidence:
+
+agent powinien móc znaleźć inne źródło dla tego samego brakującego requirement/candidate.
+
+Nie hardkoduj Samsunga ani konkretnych sklepów.
+
+⸻
+
+CAPABILITY ESCALATION
+
+Przy wyborze następnej akcji preferuj:
+
+1. obecne narzędzie / alternatywny input;
+2. inne źródło tego samego typu;
+3. inne istniejące autonomous capability;
+4. dopiero HUMAN_ACTION, jeśli bariera naprawdę wymaga człowieka.
+
+To jest zalążek przyszłego Capability Routera.
+
+Nie buduj jeszcze pełnego Capability Routera.
+
+Nie implementuj teraz Model-to-Model Gateway.
+
+Ale kod nie powinien zakładać:
+
+tool failed → human.
+
+⸻
+
+HUMAN GATEWAY
+
+Nie usuwaj ani nie osłabiaj Human Gateway.
+
+Jest kluczowy dla projektu.
+
+Zmień tylko SEMANTYKĘ jego użycia:
+
+Human Gateway = sposób pokonania ograniczenia wymagającego człowieka.
+
+Nie:
+
+Human Gateway = uniwersalny error handler.
+
+Human Action powinno zawierać konkretną rzecz, którą człowiek faktycznie może wykonać.
+
+Jeżeli system nie potrafi wskazać takiej czynności:
+
+nie powinien tworzyć Human Action.
+
+⸻
+
+HUMAN ACTION QUALITY
+
+Jeżeli Human Gateway jest rzeczywiście potrzebny, request powinien mówić:
+
+* jaka dokładnie bariera wystąpiła;
+* co człowiek ma zrobić;
+* jaki wynik ma zwrócić;
+* po czym agent będzie mógł sam kontynuować.
+
+Nie:
+
+„Pomóż mi znaleźć dane.”
+
+Tak:
+
+„Ta strona wymaga CAPTCHA. Otwórz ją, przejdź CAPTCHA i potwierdź, gdy sesja będzie odblokowana.”
+
+Człowiek wykonuje.
+
+Agent decyduje.
+
+⸻
+
+NIE PSUJ RESEARCH COMPLETION
+
+Zachowaj wszystkie wcześniejsze poprawki:
+
+* original USER GOAL;
+* Goal ≠ Search Query;
+* stable Required Evidence Contract;
+* specification;
+* candidate_evidence;
+* concrete candidate requirement;
+* category page ≠ final candidate;
+* multi-market requirements;
+* replay Research Completion Guard;
+* insufficient_evidence;
+* DERIVED_OUTPUT;
+* PARTIAL_RESULT zamiast false completion.
+
+Próba 5 pokazała, że false COMPLETED został zatrzymany.
+
+NIE COFAJ TEGO.
+
+⸻
+
+BUDŻETY
+
+Bez zmian:
+
+* 8 research actions;
+* 3 attempts per slot;
+* stagnation = 2.
+
+Autonomous recovery zużywa normalny research budget.
+
+Nie twórz nieskończonego failover.
+
+Po wyczerpaniu sensownych dróg:
+
+PARTIAL_RESULT.
+
+Nie HUMAN tylko dlatego, że skończył się budżet.
+
+⸻
+
+OPENAI QUOTA
+
+Znany problem:
+
+insufficient_quota / credit_balance_exhausted.
+
+Nie zmieniaj obecnego quota handling.
+
+Nie próbuj naprawiać billing.
+
+Permanent quota NIE jest powodem do HUMAN_ACTION w środku zwykłego researchu, jeśli deterministic fallback może kontynuować.
+
+⸻
+
+NIE RUSZAJ
+
+Nie zmieniaj:
+
+* Policy Engine;
+* Action Gateway;
+* Evidence architecture poza minimalną metadane bariery, jeśli konieczne;
+* Android/Local Agent;
+* Gmail;
+* UI;
+* Bing RSS/parsera;
+* OpenAI billing/quota;
+* globalnej architektury;
+* Model-to-Model Gateway — jeszcze nie;
+* Lessons/Self-Improvement — jeszcze nie.
+
+⸻
+
+NIE TESTUJ
+
+Po implementacji:
+
+NIE wykonuj:
+
+* Samsunga;
+* realnego researchu;
+* web.search;
+* web.fetch;
+* E2E;
+* controlled tests;
+* mock tests;
+* pełnego suite;
+* szerokiego audytu.
+
+Dopuszczalne:
+
+* minimalny typecheck/compile;
+* git diff –check.
+
+Potem RAPORT i STOP.
+
+⸻
+
+RAPORT
+
+Podaj:
+
+1. dokładny powód WAITING_HUMAN z próby 5 według ścieżki kodu;
+2. jaki typ wyniku/error web.fetch prowadził do tej decyzji;
+3. gdzie następowała klasyfikacja jako HUMAN_REQUIRED;
+4. czy rzeczywiście była to bariera wymagająca człowieka;
+5. czy agent miał autonomiczną alternatywę;
+6. dlaczego wcześniej jej nie wybierał;
+7. jakie typy barier rozróżniasz teraz;
+8. które bariery powodują autonomous recovery;
+9. które bariery mogą powodować HUMAN_ACTION;
+10. które bariery kończą się PARTIAL/FAILED zamiast HUMAN;
+11. jak działa source failover;
+12. jak agent sam wybiera następne źródło;
+13. jak zapobiegasz powtarzaniu tych samych URL/query;
+14. jak wygląda Human Action przy prawdziwej barierze;
+15. czy Human Gateway nadal jest restart-safe i wraca do tego samego planu;
+16. jakie pliki zmieniłeś;
+17. potwierdzenie zachowania candidate_evidence i wcześniejszych ResearchState fixes;
+18. potwierdzenie zachowania budżetów;
+19. potwierdzenie, że permanent OpenAI quota nie jest automatycznie Human Action;
+20. potwierdzenie, że nie wykonywałeś testów funkcjonalnych;
+21. czy MY możemy wykonać próbę 6.
+
+Po raporcie STOP.
+
+KLUCZOWA ZASADA
+
+CZŁOWIEK NIE JEST FALLBACKIEM DLA NIEUDANEGO TOOL CALLA.
+
+Agent najpierw wykorzystuje własne możliwości.
+
+Human Gateway pojawia się dopiero, gdy agent potrafi powiedzieć:
+
+„Tego konkretnego ograniczenia sam technicznie nie mogę przekroczyć, ale człowiek może.”
+
+Wtedy:
+
+AGENT DECYDUJE
+→ CZŁOWIEK USUWA BARIERĘ
+→ AGENT ODZYSKUJE KONTROLĘ
+→ AGENT SAM KONTYNUUJE CEL.
