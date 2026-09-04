@@ -1,0 +1,467 @@
+Napraw wyłącznie konkretną barierę ujawnioną przez KOLEJNY realny test użytkownika.
+
+ZASADA PRACY
+
+TY PISZESZ KOD.
+MY TESTUJEMY.
+
+NIE wykonuj:
+
+* testu Samsunga;
+* E2E;
+* testów internetu;
+* controlled tests;
+* mocked tests;
+* pełnego backend suite;
+* szerokiego audytu;
+* kolejnych prób po implementacji.
+
+Możesz wykonać wyłącznie minimalny typecheck/compile konieczny po zmianie.
+
+Potem RAPORT i STOP.
+
+⸻
+
+FAKT Z REALNEGO TESTU
+
+Po ostatniej poprawce ponownie wykonaliśmy dokładnie ten sam test Samsunga w prawdziwej aplikacji.
+
+Wynik nadal:
+
+PLAN / COMPLETED 2/4
+
+Przebieg:
+
+1. web.search
+2. synteza
+3. web.fetch
+4. web.search
+
+Następnie:
+
+DECYZJA / FALLBACK final
+
+z komunikatem:
+
+„Zebrane źródła pokrywają wszystkie wyraźnie wskazane aspekty celu.”
+
+Agent nadal NIE wykonał celu.
+
+Nie podał m.in.:
+
+* jednego wybranego Samsunga;
+* RAM i wariantu pamięci;
+* rzeczywistych cen PL i NL;
+* dostępności PL i NL;
+* miejsca zakupu;
+* najniższej ceny;
+* pełnego porównania;
+* finalnego DERIVED_OUTPUT.
+
+Mimo tego plan otrzymał:
+
+COMPLETED.
+
+⸻
+
+WAŻNA NOWA OBSERWACJA
+
+W realnym wyniku nie widać oczekiwanych wymagań:
+
+* price@PL
+* price@NL
+* availability@PL
+* availability@NL
+
+Nie pojawia się również oczekiwany:
+
+* PARTIAL_RESEARCH_RESULT
+* budget
+* stagnation
+
+To sugeruje, że problem NIE musi już polegać na braku kolejnego guarda.
+
+Nie dodawaj trzeciego guarda w ciemno.
+
+Najpierw ustal, dlaczego REALNY ResearchState tego planu dochodzi do wniosku, że coverage jest pełne.
+
+⸻
+
+GŁÓWNE ZADANIE
+
+Prześledź dokładnie powstawanie i życie ResearchState dla normalnego requestu użytkownika przez:
+
+POST /api/agent/tasks
+
+Interesuje nas dokładnie:
+
+USER GOAL
+→ create plan
+→ original goal
+→ requirement extraction
+→ ResearchState
+→ web.search
+→ web.fetch
+→ replay/model/fallback decisions
+→ evaluateResearchState
+→ completion
+
+Nie audytuj całego repozytorium.
+
+Sprawdź wyłącznie lifecycle ResearchState.
+
+⸻
+
+PYTANIE NR 1 — Z JAKIEGO TEKSTU POWSTAJĄ REQUIREMENTS?
+
+Ustal dokładnie, jaki tekst otrzymuje funkcja tworząca ResearchState/requirements w realnym runtime.
+
+Czy jest to:
+
+* pełny oryginalny cel użytkownika;
+* skrócony search query;
+* opis kroku;
+* planner-generated text;
+* poprzednia decyzja;
+* jakiś znormalizowany fragment?
+
+To jest krytyczne.
+
+Pełny cel użytkownika jawnie zawiera:
+
+* porównanie modeli;
+* ceny Holandia;
+* ceny Polska;
+* dostępność Holandia;
+* dostępność Polska;
+* RAM;
+* 512 GB;
+* 1 TB;
+* wybór jednego urządzenia.
+
+Jeżeli requirement extraction działa na skróconym query typu:
+
+Samsung AI phone europe
+
+zamiast na PEŁNYM USER GOAL,
+
+to jest prawdopodobna przyczyna false completion.
+
+ResearchState musi być tworzony z oryginalnego celu użytkownika, nie z query wygenerowanego dla narzędzia.
+
+⸻
+
+PYTANIE NR 2 — CZY RESEARCHSTATE JEST TRWAŁY?
+
+Sprawdź, czy ResearchState:
+
+* jest tworzony raz dla planu i aktualizowany;
+    czy
+* jest rekonstruowany po każdej decyzji/akcji.
+
+Jeżeli jest rekonstruowany:
+
+sprawdź, z jakich danych.
+
+Nie może być tak, że po:
+
+web.search
+→ web.fetch
+
+ResearchState zostaje odtworzony z ostatniego query/result i traci wcześniejsze wymagania celu.
+
+Wymagania planu muszą pozostać stabilne przez cały research.
+
+⸻
+
+PYTANIE NR 3 — MULTI-MARKET EXTRACTION
+
+Dla pełnego celu użytkownika requirement extraction powinno rozpoznać przynajmniej wymagania odpowiadające:
+
+* comparison/specification inputs
+* price@PL
+* price@NL
+* availability@PL
+* availability@NL
+* sources
+
+oraz DERIVED_OUTPUT:
+
+* recommendation / final choice
+
+Nie hardkoduj Samsunga.
+
+Nie hardkoduj Polski/Holandii jako specjalnego przypadku produkcyjnego.
+
+Użyj istniejącego ogólnego mechanizmu market extraction.
+
+Sprawdź jednak, czy polskie formy:
+
+* Polsce
+* Polski
+* Holandii
+* Holandia
+
+faktycznie dochodzą do extractorów w realnym USER GOAL.
+
+⸻
+
+PYTANIE NR 4 — EMPTY / UNDERSPECIFIED RESEARCHSTATE
+
+Sprawdź szczególnie przypadek:
+
+evaluateResearchState(...)
+
+otrzymuje zero wymaganych research slots albo bardzo mały/niepełny zestaw.
+
+Jeżeli:
+
+requiredSlots.length === 0
+
+NIE wolno automatycznie interpretować tego jako:
+
+every(requiredSlots) === true
+→ COMPLETE.
+
+To klasyczny vacuous truth problem.
+
+Dla planu zaklasyfikowanego jako research:
+
+brak poprawnie wyekstrahowanych EVIDENCE_REQUIREMENTS nie może oznaczać pełnego coverage.
+
+Powinno to oznaczać:
+
+* nie udało się zbudować wiarygodnego ResearchState;
+* research nie może zostać uznany za COMPLETE.
+
+Nie twórz jednak fałszywych slotów.
+
+Napraw źródło utraty requirements.
+
+⸻
+
+PYTANIE NR 5 — CZY GUARD DOSTAJE TEN SAM STATE?
+
+Sprawdź, czy:
+
+applyResearchCompletionGuard(...)
+
+oraz końcowe:
+
+evaluateResearchState(...)
+
+pracują na TYM SAMYM logicznym ResearchState, który został utworzony dla oryginalnego celu.
+
+Nie może istnieć sytuacja:
+
+ResearchState A:
+pełny USER GOAL
+
+a później:
+
+ResearchState B:
+ostatnie query / krok / skrócony temat
+
+i guard ocenia B.
+
+⸻
+
+INVARIANT
+
+Dla research planu wymagania wynikające z USER GOAL muszą być stabilne.
+
+Narzędzia mogą aktualizować:
+
+* status slotu;
+* attempts;
+* evidence;
+* query hashes;
+* visited URLs.
+
+Nie mogą usuwać ani redefiniować wymagania tylko dlatego, że zmieniło się aktualne query.
+
+Czyli:
+
+USER GOAL
+→ REQUIRED EVIDENCE CONTRACT
+
+ten kontrakt pozostaje stały do końca planu.
+
+⸻
+
+SEARCH QUERY ≠ USER GOAL
+
+To musi być jawnie rozdzielone.
+
+searchQuery
+
+jest tylko strategią zdobycia evidence.
+
+Nie może być źródłem prawdy o tym, jaki jest cel użytkownika.
+
+Nigdy:
+
+normalized search query
+→ rebuild requirements
+→ evaluate goal completion.
+
+Zawsze:
+
+original user goal
+→ requirements
+
+a potem:
+
+requirements
+→ generate search queries.
+
+⸻
+
+COMPLETION
+
+Research może być COMPLETE tylko gdy:
+
+1. plan rzeczywiście jest research planem;
+2. istnieje poprawnie zbudowany zestaw wymaganych EVIDENCE_REQUIREMENTS;
+3. wymagania pochodzą z oryginalnego USER GOAL;
+4. wszystkie wymagane slots są CONFIRMED;
+5. potwierdzenia wymagające danych ze strony mają właściwe web.fetch/Evidence.
+
+Jeżeli ResearchState jest pusty/uszkodzony/niekompletny:
+
+NIE → COMPLETED.
+
+⸻
+
+DERIVED OUTPUT
+
+Zachowaj dotychczasową zasadę:
+
+* recommendation
+* ranking
+* choice
+* best option
+* conclusion
+
+= DERIVED_OUTPUT.
+
+Nie twórz dla nich web slots.
+
+Ale DERIVED_OUTPUT ma być wykonywany dopiero po prawdziwym pełnym coverage Evidence Requirements.
+
+⸻
+
+PERSISTENT RUNNER / REPLAY
+
+Poprzednia poprawka replay guardu pozostaje.
+
+Nie cofaj jej.
+
+Sprawdź jednak, czy replay nie powoduje:
+
+* utraty original user goal;
+* utworzenia nowego ResearchState;
+* oceny state na podstawie replayowanego inputu zamiast plan goal.
+
+Jeżeli tak — napraw właśnie to.
+
+⸻
+
+NIE RUSZAJ
+
+Nie zmieniaj:
+
+* Bing RSS;
+* parsera Bing;
+* jakości web.search;
+* web.fetch;
+* Evidence architecture;
+* Policy Engine;
+* Action Gateway;
+* Human Gateway;
+* Androida;
+* Local Bridge;
+* pamięci użytkownika;
+* Gmaila;
+* UI;
+* global research budget;
+* attempts per slot;
+* stagnation threshold;
+* OpenAI quota handling.
+
+Nie zwiększaj limitów.
+
+Nie dodawaj kolejnego completion guarda, jeżeli obecne guardy są poprawne, ale dostają błędny ResearchState.
+
+Napraw ŹRÓDŁO problemu.
+
+⸻
+
+BUDŻETY POZOSTAJĄ
+
+* 8 research actions
+* 3 attempts per slot
+* stagnation = 2
+
+⸻
+
+NIE TESTUJ
+
+Po implementacji:
+
+NIE wykonuj:
+
+* realnego web.search;
+* web.fetch;
+* Samsunga;
+* E2E;
+* controlled test;
+* mock test;
+* pełnego suite.
+
+My wykonamy test.
+
+Dopuszczalne:
+
+* minimalny typecheck/compile;
+* git diff --check, jeśli praktycznie darmowy.
+
+Potem STOP.
+
+⸻
+
+RAPORT
+
+Po implementacji podaj:
+
+1. z jakiego dokładnie tekstu ResearchState był tworzony w realnym /api/agent/tasks;
+2. czy był tworzony raz czy rekonstruowany;
+3. jakie requirements faktycznie trafiały do guardu w błędnej ścieżce;
+4. czy występował empty/underspecified ResearchState;
+5. czy występował vacuous every([]) === true lub równoważny problem;
+6. czy normalized search query zastępowało original USER GOAL;
+7. dokładną przyczynę false completion;
+8. pliki zmienione;
+9. jak zapewniłeś trwałość REQUIRED EVIDENCE CONTRACT;
+10. skąd guard bierze teraz original USER GOAL;
+11. co dzieje się, jeśli extraction zwróci zero requirements dla research planu;
+12. potwierdzenie zachowania multi-market slots;
+13. potwierdzenie zachowania DERIVED_OUTPUT;
+14. potwierdzenie, że poprzedni replay guard nadal działa;
+15. potwierdzenie, że budżety nie zostały zmienione;
+16. potwierdzenie, że nie wykonywałeś testów funkcjonalnych;
+17. czy możemy sami ponowić identyczny test Samsunga.
+
+Po raporcie STOP.
+
+PRIORYTET
+
+Nie dokładaj zabezpieczeń wokół błędnego stanu.
+
+Znajdź, dlaczego ResearchState w prawdziwym runtime NIE REPREZENTUJE PEŁNEGO CELU UŻYTKOWNIKA i napraw właśnie tę przyczynę.
+
+ORIGINAL USER GOAL → STABILNY REQUIRED EVIDENCE CONTRACT → RESEARCH → COVERAGE → DERIVED OUTPUT.
+
+Nigdy:
+
+SEARCH QUERY → NOWY CEL → FALSE COMPLETE.
