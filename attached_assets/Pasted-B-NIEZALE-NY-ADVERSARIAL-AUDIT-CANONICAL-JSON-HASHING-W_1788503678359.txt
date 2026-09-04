@@ -1,0 +1,235 @@
+B — NIEZALEŻNY ADVERSARIAL AUDIT CANONICAL JSON / HASHING
+
+Wykonaj teraz WYŁĄCZNIE niezależny audyt problemu:
+
+B — Canonical JSON / Hashing
+
+Nie zmieniaj kodu.
+Nie poprawiaj żadnych błędów.
+Nie dodawaj testów.
+Nie implementuj A ani żadnego innego punktu auditu.
+
+Twoim zadaniem jest sprawdzić, czy poprzednia implementacja B rzeczywiście spełnia wymagania bezpieczeństwa i integralności.
+
+1. Zweryfikuj implementację bez ufania poprzedniemu raportowi
+
+Przejrzyj faktyczny kod:
+
+* artifacts/api-server/src/lib/canonical-json.ts
+* artifacts/api-server/src/modules/runner/persistent-runner.ts
+* artifacts/api-server/src/modules/verification/agent-message-verifier.ts
+* artifacts/api-server/src/modules/runner/persistent-runner.test.ts
+* artifacts/api-server/test-support/restart-helper.ts
+
+oraz wszystkie miejsca, które uczestniczą w:
+
+* inputHash
+* outputHash
+* payload binding
+* HMAC
+* Evidence
+* replay validation
+* AgentMessageResponse verification
+* JSONB persistence
+
+2. Sprawdź canonicalizacjię naprawdę adversarialnie
+
+Zweryfikuj ręcznie i testami istniejącymi w kodzie, czy:
+
+* {a:1,b:2} i {b:2,a:1} mają identyczny digest;
+* to samo działa dla głęboko zagnieżdżonych obiektów;
+* kolejność elementów tablicy nadal wpływa na digest;
+* null, string, number, boolean i tablice są serializowane deterministycznie;
+* Date ma jednoznaczną reprezentację;
+* wartość przed zapisem do PostgreSQL JSONB i po odczycie daje ten sam digest;
+* wielopolowy AgentMessageResponse zachowuje integralność po JSONB round-trip;
+* nie istnieje różnica między obiektem utworzonym w Node.js a jego odpowiednikiem po przejściu przez PostgreSQL JSONB.
+
+Szczególnie sprawdź przypadki:
+
+* nested objects;
+* empty objects;
+* empty arrays;
+* null;
+* liczby;
+* stringi zawierające znaki specjalne;
+* Unicode;
+* daty;
+* mieszane tablice obiektów;
+* różne kolejności kluczy na wielu poziomach.
+
+3. Zweryfikuj, czy naprawdę istnieje JEDNA ścieżka integralności
+
+Przeszukaj cały workspace pod kątem:
+
+* JSON.stringify
+* createHash
+* sha256
+* digest
+* createHmac
+* inputHash
+* outputHash
+* payloadHash
+* payloadBinding
+* Evidence
+
+Ustal dokładnie, czy jakiekolwiek NOWE dane związane z integralnością nadal mogą zostać zahashowane inną reprezentacją niż:
+
+canonicalJson → SHA-256
+
+lub odpowiednią canonical representation dla HMAC.
+
+Nie wystarczy stwierdzić, że JSON.stringify występuje w innych miejscach.
+
+Sprawdź, czy żadna ścieżka wykonania nie może przypadkowo ominąć canonical digest.
+
+4. Szczególnie dokładnie sprawdź HMAC
+
+Zweryfikuj:
+
+* co dokładnie jest podpisywane;
+* w jakiej kolejności powstają dane;
+* czy dokładnie ta sama reprezentacja jest używana podczas verification;
+* czy HMAC jest odporny na zmianę kolejności kluczy;
+* czy HMAC nadal wykrywa każdą zmianę wartości;
+* czy HMAC nadal wykrywa zmianę struktury;
+* czy zmiana tablicy jest wykrywana;
+* czy JSONB round-trip nie zmienia poprawnego HMAC.
+
+5. Sprawdź legacy fallback
+
+To jest szczególnie ważne.
+
+Zweryfikuj faktyczny kod legacyDigest() i wszystkie miejsca jego wywołania.
+
+Potwierdź, że:
+
+* legacy JSON.stringify może być użyty WYŁĄCZNIE dla wcześniej zapisanych rekordów;
+* nie może zostać użyty do utworzenia nowego Evidence;
+* nie można przez manipulację metadanymi wymusić legacy path dla nowego rekordu;
+* wybór między canonical-json-sha256-v1 a legacy-json-stringify jest bezpieczny;
+* brak/niepoprawna wersja digestu nie powoduje cichego przejścia do słabszej ścieżki;
+* uszkodzone legacy Evidence nadal są odrzucane;
+* legacy fallback nie osłabia verification nowych Evidence.
+
+6. Sprawdź versioning
+
+Zweryfikuj, czy:
+
+canonical-json-sha256-v1
+
+jest faktycznie częścią stanu, który jednoznacznie określa sposób weryfikacji.
+
+Sprawdź, czy nie istnieje sytuacja, w której:
+
+* zapisano Evidence jako v1;
+* później verifier interpretuje je inaczej;
+* albo brak wersji powoduje niezamierzony fallback.
+
+7. Sprawdź replay
+
+Zweryfikuj następujące scenariusze:
+
+A. Ten sam semantyczny payload, inna kolejność kluczy
+→ replay MUSI zostać zaakceptowany.
+
+B. Zmieniona wartość
+→ replay MUSI zostać odrzucony.
+
+C. Zmieniona kolejność tablicy
+→ replay MUSI zostać odrzucony.
+
+D. Zmieniony nested object
+→ replay MUSI zostać odrzucony.
+
+E. JSONB round-trip bez semantycznej zmiany
+→ replay MUSI zostać zaakceptowany.
+
+F. Zmieniony wynik po zapisaniu
+→ verification MUSI zostać odrzucone.
+
+8. Sprawdź restart
+
+Zweryfikuj rzeczywisty przepływ:
+
+process A → PostgreSQL → process B
+
+i upewnij się, że:
+
+* Evidence utworzone przez A może być zweryfikowane przez B;
+* nie dochodzi do ponownego wykonania poprawnego Action;
+* canonical digest pozostaje identyczny;
+* HMAC pozostaje poprawny;
+* JSONB nie zmienia znaczenia danych.
+
+9. Poszukaj subtelnych problemów z JSON
+
+Sprawdź, czy canonical serializer nie ma problemów z:
+
+* undefined;
+* NaN;
+* Infinity;
+* -0;
+* dużymi liczbami;
+* Date;
+* wartościami, które JSON.stringify normalizuje lub pomija;
+* obiektami z nietypowymi prototypami;
+* kluczami o nietypowych nazwach;
+* Unicode.
+
+Nie zakładaj, że wszystkie takie wartości mogą wystąpić — sprawdź, czy system je dopuszcza i czy serializer zachowuje się deterministycznie.
+
+10. Nie rozszerzaj zakresu
+
+Nie audytuj teraz:
+
+* Policy bypass;
+* Authentication;
+* Ownership;
+* Memory retention;
+* authorization state;
+* Human Gateway;
+* key rotation;
+* KMS/HSM/WORM.
+
+Jeżeli zauważysz problem należący do tych obszarów, tylko go odnotuj jako:
+
+OUT OF SCOPE — B
+
+Nie zmieniaj niczego.
+
+11. Wynik auditu
+
+Na końcu przedstaw:
+
+VERDICT
+
+Jedno z:
+
+* B — PASS
+* B — PASS WITH FINDINGS
+* B — FAIL
+
+Następnie:
+
+1. znalezione problemy — od Critical do Low;
+2. konkretne pliki i funkcje;
+3. dokładny exploit/scenariusz, jeśli istnieje;
+4. czy problem jest realny czy tylko teoretyczny;
+5. czy legacy fallback jest bezpieczny;
+6. czy canonicalization jest rzeczywiście globalnie spójna;
+7. czy replay po JSONB i restarcie jest rzeczywiście bezpieczny;
+8. wynik wszystkich istniejących testów;
+9. typecheck;
+10. git diff --check;
+11. wszystkie pozostałe użycia JSON.stringify mające związek z integralnością.
+
+ABSOLUTNIE NICZEGO NIE ZMIENIAJ W KODZIE.
+
+Jeżeli znajdziesz choć jeden problem High lub Critical, zakończ:
+
+B — FAIL. Nie przechodzimy do A.
+
+Jeżeli nie znajdziesz problemu:
+
+B — PASS. Można przejść do osobnego audytu A.
