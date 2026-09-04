@@ -1,0 +1,58 @@
+Wynik potwierdza, że problem występuje **przed wywołaniem narzędzia** — provider odrzuca pierwszy request z powodu `invalid_api_key`. Przepływ `MODEL → TOOL → RESULT → MODEL` nie może być jeszcze przetestowany.
+
+Wklej mu teraz ten prompt:
+
+```text
+Nie ponawiaj pełnego przepływu MODEL → TOOL → RESULT → MODEL.
+
+Wykonaj wyłącznie diagnostykę autoryzacji z tego samego runtime’u, procesu i źródła sekretu, które obsługują request MODEL 1.
+
+1. Odczytaj efektywną konfigurację:
+   - OPENAI_API_KEY
+   - OPENAI_BASE_URL
+   - OPENAI_MODEL
+
+2. Nie ujawniaj wartości OPENAI_API_KEY. Zwróć tylko bezpieczne metadane:
+   - czy zmienna istnieje;
+   - długość wartości;
+   - czy zawiera białe znaki na początku lub końcu;
+   - czy zawiera znak nowej linii;
+   - czy zaczyna się od prefiksu „Bearer ”;
+   - zamaskowany początek i koniec, bez ujawniania pełnego klucza;
+   - źródło sekretu i identyfikator wersji sekretu, jeśli są dostępne.
+
+3. Z tego samego runtime’u wykonaj:
+   GET https://api.openai.com/v1/models
+   z nagłówkiem:
+   Authorization: Bearer ${OPENAI_API_KEY}
+
+4. Nie wykonuj jeszcze POST /v1/chat/completions ani przepływu z narzędziem.
+
+5. Jeśli GET /v1/models zwróci 401 invalid_api_key, porównaj:
+   - sekret załadowany w runtime;
+   - sekret skonfigurowany w źródle sekretów;
+   - środowisko/deployment;
+   - czas ostatniego restartu;
+   - wersję sekretu używaną przez proces;
+   - ewentualną obecność nadpisującej zmiennej środowiskowej.
+
+6. Nie zmieniaj konfiguracji samodzielnie i nie ujawniaj sekretu.
+
+Zwróć raport:
+
+Runtime:
+Źródło sekretu:
+Wersja sekretu:
+Czas uruchomienia procesu:
+OPENAI_BASE_URL:
+OPENAI_MODEL:
+OPENAI_API_KEY obecny:
+Bezpieczna walidacja formatu:
+GET /v1/models HTTP:
+GET /v1/models kod:
+Diagnoza:
+Konkretna przyczyna:
+Zalecane działanie:
+```
+
+Najważniejsze będzie ustalenie, czy `GET /v1/models` z tego samego runtime’u również zwraca `401`. Jeśli tak, problem nie dotyczy modelu ani narzędzi, tylko wartości sekretu albo tego, że proces korzysta z innej wersji/instancji sekretu niż zakładana.
