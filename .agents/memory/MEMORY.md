@@ -9,3 +9,4 @@
 - [Granica lokalnego agenta](local-agent-boundary.md) — lokalny klient ma wyłącznie jawne capabilities, bez arbitrary shell i dostępu do sekretów.
 - [Platformowe capabilities klienta](local-capability-platforms.md) — clipboard/powiadomienia pozostają po stronie klienta i są reklamowane dopiero po lokalnej weryfikacji.
 - [Expo Secure Store w preview](expo-secure-store-preview.md) — na Androidzie token trafia do Keystore, a webowy preview wymaga osobnego fallbacku.
+- [Granica fallbacku quota modelu](model-quota-fallback-boundary.md) — quota providera nie może być zapisywana jako awaria wcześniej zaplanowanego narzędzia webowego.
