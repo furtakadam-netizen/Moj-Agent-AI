@@ -159,6 +159,15 @@ export const CreateAgentTaskResponse = zod.object({
   "originalRequest": zod.string(),
   "planVersion": zod.number(),
   "currentStep": zod.number(),
+  "decision": zod.object({
+  "decision": zod.enum(['tool_call', 'final', 'human_required']),
+  "tool": zod.string().nullable(),
+  "reason": zod.string(),
+  "response": zod.string().nullable(),
+  "request": zod.string().nullable(),
+  "source": zod.enum(['model', 'fallback']),
+  "createdAt": zod.coerce.date()
+}).nullable(),
   "steps": zod.array(zod.object({
   "id": zod.string(),
   "sequence": zod.number(),
@@ -205,6 +214,15 @@ export const GetAgentTaskResponse = zod.object({
   "originalRequest": zod.string(),
   "planVersion": zod.number(),
   "currentStep": zod.number(),
+  "decision": zod.object({
+  "decision": zod.enum(['tool_call', 'final', 'human_required']),
+  "tool": zod.string().nullable(),
+  "reason": zod.string(),
+  "response": zod.string().nullable(),
+  "request": zod.string().nullable(),
+  "source": zod.enum(['model', 'fallback']),
+  "createdAt": zod.coerce.date()
+}).nullable(),
   "steps": zod.array(zod.object({
   "id": zod.string(),
   "sequence": zod.number(),
@@ -265,6 +283,15 @@ export const DecideAgentTaskResponse = zod.object({
   "originalRequest": zod.string(),
   "planVersion": zod.number(),
   "currentStep": zod.number(),
+  "decision": zod.object({
+  "decision": zod.enum(['tool_call', 'final', 'human_required']),
+  "tool": zod.string().nullable(),
+  "reason": zod.string(),
+  "response": zod.string().nullable(),
+  "request": zod.string().nullable(),
+  "source": zod.enum(['model', 'fallback']),
+  "createdAt": zod.coerce.date()
+}).nullable(),
   "steps": zod.array(zod.object({
   "id": zod.string(),
   "sequence": zod.number(),

@@ -1,5 +1,6 @@
 import {
   agentActions,
+  agentPlanDecisions,
   agentPlanSteps,
   agentPlans,
   PLAN_STATUS,
@@ -11,15 +12,18 @@ import {
 } from "@workspace/db";
 import type {
   AgentMessageResponse,
+  AgentTaskDecision,
   AgentTaskResponse,
   MemoryContext,
 } from "@workspace/api-zod";
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, not } from "drizzle-orm";
 import {
   ActionInProgressError,
   CorrectionRequiredError,
   IdempotencyConflictError,
   PolicyBypassError,
+  executeHumanReviewAction,
+  executeModelDecisionAction,
   executePlanSynthesisAction,
   executeRegisteredToolAction,
 } from "../actions/action-gateway";
@@ -35,6 +39,10 @@ import {
   submitHumanDecision,
   type HumanDecision,
 } from "../human/human-gateway";
+import type {
+  ModelDecision,
+  ModelDecisionContext,
+} from "../ai/provider";
 
 const OWNER_SCOPE = "anonymous";
 
@@ -54,6 +62,7 @@ export class TaskStateConflictError extends Error {
 
 type StoredPlan = typeof agentPlans.$inferSelect;
 type StoredStep = typeof agentPlanSteps.$inferSelect;
+type StoredDecision = typeof agentPlanDecisions.$inferSelect;
 
 const asMemoryContext = (value: unknown): MemoryContext => {
   if (!value || typeof value !== "object") {
@@ -72,13 +81,28 @@ const asObject = (value: unknown): Record<string, unknown> | null =>
     ? (value as Record<string, unknown>)
     : null;
 
-function taskSnapshot(plan: StoredPlan, steps: StoredStep[]): AgentTaskResponse {
+function taskSnapshot(
+  plan: StoredPlan,
+  steps: StoredStep[],
+  decision: StoredDecision | null = null,
+): AgentTaskResponse {
   return {
     planId: plan.id,
     status: plan.status as AgentTaskResponse["status"],
     originalRequest: plan.originalRequest,
     planVersion: plan.planVersion,
     currentStep: plan.currentStep,
+    decision: decision
+      ? {
+          decision: decision.decision as AgentTaskDecision["decision"],
+          tool: decision.toolName,
+          reason: decision.reason ?? "",
+          response: decision.response,
+          request: decision.humanRequest,
+          source: decision.source as "model" | "fallback",
+          createdAt: decision.createdAt,
+        }
+      : null,
     steps: steps.map((step) => ({
       id: step.id,
       sequence: step.sequence,
@@ -104,6 +128,7 @@ function taskSnapshot(plan: StoredPlan, steps: StoredStep[]): AgentTaskResponse 
 async function loadPlan(planId: string): Promise<{
   plan: StoredPlan;
   steps: StoredStep[];
+  decision: StoredDecision | null;
 }> {
   const [plan] = await db
     .select()
@@ -116,12 +141,18 @@ async function loadPlan(planId: string): Promise<{
     .from(agentPlanSteps)
     .where(eq(agentPlanSteps.planId, planId))
     .orderBy(asc(agentPlanSteps.sequence));
-  return { plan, steps };
+  const [decision] = await db
+    .select()
+    .from(agentPlanDecisions)
+    .where(eq(agentPlanDecisions.planId, planId))
+    .orderBy(desc(agentPlanDecisions.sequence))
+    .limit(1);
+  return { plan, steps, decision: decision ?? null };
 }
 
 export async function getTaskSnapshot(planId: string): Promise<AgentTaskResponse> {
-  const { plan, steps } = await loadPlan(planId);
-  return taskSnapshot(plan, steps);
+  const { plan, steps, decision } = await loadPlan(planId);
+  return taskSnapshot(plan, steps, decision);
 }
 
 export async function createTaskPlan(input: {
@@ -195,7 +226,7 @@ export async function createTaskPlan(input: {
   ) {
     return runTaskPlan(created.plan.id);
   }
-  return taskSnapshot(created.plan, created.steps);
+  return getTaskSnapshot(created.plan.id);
 }
 
 async function updatePlan(
@@ -232,6 +263,91 @@ function stepInput(step: StoredStep): PlanInputExpression {
   return (step.input ?? { kind: "literal", value: null }) as PlanInputExpression;
 }
 
+const MAX_PLAN_STEPS = 12;
+const MAX_MODEL_DECISIONS = 16;
+const MAX_PLAN_RUNTIME_MS = 120_000;
+
+function completedResults(
+  steps: StoredStep[],
+): ModelDecisionContext["stepResults"] {
+  return steps
+    .filter((step) => step.status === PLAN_STEP_STATUS.COMPLETED)
+    .map((step) => ({
+      sequence: step.sequence,
+      toolName: step.toolName,
+      result: step.result,
+    }));
+}
+
+function decisionContext(
+  plan: StoredPlan,
+  steps: StoredStep[],
+  reviewDecision?: string,
+): ModelDecisionContext {
+  return {
+    originalRequest: plan.originalRequest,
+    plan: steps.map((step) => ({
+      sequence: step.sequence,
+      toolName: step.toolName,
+      status: step.status,
+    })),
+    stepResults: completedResults(steps),
+    memory: asMemoryContext(plan.memoryContext),
+    reviewDecision,
+  };
+}
+
+async function persistDecision(
+  planId: string,
+  sequence: number,
+  stepId: string | null,
+  generated: {
+    decision: ModelDecision;
+    source: "model" | "fallback";
+  },
+  actionId: string,
+): Promise<void> {
+  const decision = generated.decision;
+  await db.insert(agentPlanDecisions).values({
+    planId,
+    stepId,
+    sequence,
+    decision: decision.decision,
+    toolName: decision.decision === "tool_call" ? decision.tool : null,
+    input: decision.decision === "tool_call" ? decision.input : null,
+    reason: decision.reason,
+    response: decision.decision === "final" ? decision.response : null,
+    humanRequest:
+      decision.decision === "human_required" ? decision.request : null,
+    source: generated.source,
+    actionId,
+  });
+  await updatePlan(planId, { decisionCount: sequence });
+}
+
+async function appendToolStep(
+  planId: string,
+  sequence: number,
+  toolName: string,
+  input: Record<string, unknown>,
+  dependencies: number[],
+): Promise<StoredStep> {
+  const [step] = await db
+    .insert(agentPlanSteps)
+    .values({
+      planId,
+      sequence,
+      stepType: PLAN_STEP_TYPE.TOOL,
+      toolName,
+      input: { kind: "literal", value: input },
+      dependencies,
+      status: PLAN_STEP_STATUS.PENDING,
+    })
+    .returning();
+  if (!step) throw new TaskStateConflictError("Could not append model-selected step");
+  return step;
+}
+
 async function currentActionId(idempotencyKey: string): Promise<string | null> {
   const [action] = await db
     .select({ id: agentActions.id })
@@ -246,9 +362,10 @@ async function persistStepFailure(
   step: StoredStep,
   error: unknown,
   waitingHuman: boolean,
+  actionKey = `plan:${planId}:step:${step.id}`,
 ): Promise<void> {
   const message = error instanceof Error ? error.message : "Unknown step failure";
-  const actionId = await currentActionId(`plan:${planId}:step:${step.id}`);
+  const actionId = await currentActionId(actionKey);
   await updateStep(step.id, {
     status: waitingHuman
       ? PLAN_STEP_STATUS.WAITING_HUMAN
@@ -268,15 +385,46 @@ async function persistStepFailure(
   });
 }
 
-export async function runTaskPlan(planId: string): Promise<AgentTaskResponse> {
+export async function runTaskPlan(
+  planId: string,
+  reviewDecision?: string,
+): Promise<AgentTaskResponse> {
   while (true) {
-    const { plan, steps } = await loadPlan(planId);
+    const { plan, steps, decision: lastDecision } = await loadPlan(planId);
     if (
       plan.status === PLAN_STATUS.COMPLETED ||
       plan.status === PLAN_STATUS.CANCELLED ||
       plan.status === PLAN_STATUS.FAILED
     ) {
-      return taskSnapshot(plan, steps);
+      return taskSnapshot(plan, steps, lastDecision);
+    }
+
+    const executionStartedAt = plan.executionStartedAt ?? new Date();
+    if (!plan.executionStartedAt) {
+      await updatePlan(planId, {
+        executionStartedAt,
+        status: PLAN_STATUS.EXECUTING,
+      });
+    }
+    if (Date.now() - executionStartedAt.getTime() > MAX_PLAN_RUNTIME_MS) {
+      await updatePlan(planId, {
+        status: PLAN_STATUS.FAILED,
+        failureInfo: {
+          message: `Plan exceeded the ${MAX_PLAN_RUNTIME_MS}ms execution limit`,
+          limit: "runtime",
+        },
+      });
+      continue;
+    }
+    if (steps.length > MAX_PLAN_STEPS) {
+      await updatePlan(planId, {
+        status: PLAN_STATUS.FAILED,
+        failureInfo: {
+          message: `Plan exceeded the ${MAX_PLAN_STEPS} step limit`,
+          limit: "steps",
+        },
+      });
+      continue;
     }
 
     const completedSequences = new Set(
@@ -288,7 +436,7 @@ export async function runTaskPlan(planId: string): Promise<AgentTaskResponse> {
         )
         .map((step) => step.sequence),
     );
-    const next = steps.find(
+    let next = steps.find(
       (step) =>
         step.status !== PLAN_STEP_STATUS.COMPLETED &&
         step.status !== PLAN_STEP_STATUS.SKIPPED &&
@@ -312,50 +460,77 @@ export async function runTaskPlan(planId: string): Promise<AgentTaskResponse> {
       currentStep: next.sequence,
       failureInfo: null,
     });
-    await updateStep(next.id, {
-      status: PLAN_STEP_STATUS.EXECUTING,
-      startedAt: next.startedAt ?? new Date(),
-      error: null,
-    });
-
-    const results = new Map<number, unknown>(
-      steps
-        .filter((step) => step.status === PLAN_STEP_STATUS.COMPLETED)
-        .map((step) => [step.sequence, step.result]),
-    );
-    const resolvedInput = resolvePlanInput(stepInput(next), {
-      originalRequest: plan.originalRequest,
-      memory: asMemoryContext(plan.memoryContext),
-      results,
-    });
-    const actionKey = `plan:${plan.id}:step:${next.id}`;
-
+    const decisionSequence = plan.decisionCount + 1;
+    if (decisionSequence > MAX_MODEL_DECISIONS) {
+      await updatePlan(planId, {
+        status: PLAN_STATUS.FAILED,
+        failureInfo: {
+          message: `Plan exceeded the ${MAX_MODEL_DECISIONS} decision limit`,
+          limit: "decisions",
+        },
+      });
+      continue;
+    }
+    const decisionPolicy = evaluateActionPolicy("plan.decision");
     try {
-      if (next.stepType === PLAN_STEP_TYPE.TOOL) {
-        const tool = getRegisteredTool(next.toolName);
-        if (!tool) throw new TaskStateConflictError(`Unknown tool: ${next.toolName}`);
-        const policy = evaluateActionPolicy(tool.policyAction);
-        if (policy.decision === "deny") {
-          throw new PolicyBypassError();
+      if (decisionPolicy.decision !== "allow") {
+        throw new PolicyBypassError();
+      }
+      const decisionRun = await executeModelDecisionAction({
+        policyGrant: decisionPolicy.grant,
+        idempotencyKey: `plan:${plan.id}:decision:${decisionSequence}`,
+        context: decisionContext(plan, steps, reviewDecision),
+      });
+      const generated = decisionRun.result;
+      const modelDecision = generated.decision;
+
+      if (modelDecision.decision === "tool_call") {
+        const tool = getRegisteredTool(modelDecision.tool);
+        if (!tool) throw new TaskStateConflictError(`Unknown tool: ${modelDecision.tool}`);
+        const parsedInput = tool.inputSchema.safeParse(modelDecision.input);
+        if (!parsedInput.success) {
+          throw new TaskStateConflictError(
+            `Invalid input for model-selected tool ${modelDecision.tool}`,
+          );
         }
-        if (policy.decision === "approval") {
+        if (
+          !next ||
+          next.stepType !== PLAN_STEP_TYPE.TOOL ||
+          next.toolName !== modelDecision.tool
+        ) {
+          next = await appendToolStep(
+            plan.id,
+            Math.max(0, ...steps.map((step) => step.sequence)) + 1,
+            modelDecision.tool,
+            modelDecision.input,
+            [...completedSequences],
+          );
+        } else {
           await updateStep(next.id, {
-            status: PLAN_STEP_STATUS.WAITING_HUMAN,
-            error: policy.reason,
+            input: { kind: "literal", value: parsedInput.data },
           });
-          await updatePlan(planId, {
-            status: PLAN_STATUS.WAITING_HUMAN,
-            failureInfo: { stepId: next.id, message: policy.reason },
-          });
-          return getTaskSnapshot(planId);
         }
+        await persistDecision(
+          plan.id,
+          decisionSequence,
+          next.id,
+          generated,
+          decisionRun.actionId,
+        );
+        await updateStep(next.id, {
+          status: PLAN_STEP_STATUS.EXECUTING,
+          startedAt: next.startedAt ?? new Date(),
+          error: null,
+        });
+        const policy = evaluateActionPolicy(tool.policyAction);
+        if (policy.decision !== "allow") throw new PolicyBypassError();
         const run = await executeRegisteredToolAction({
           policyGrant: policy.grant,
-          idempotencyKey: actionKey,
+          idempotencyKey: `plan:${plan.id}:step:${next.id}`,
           planId: plan.id,
           stepId: next.id,
           tool,
-          toolInput: resolvedInput,
+          toolInput: parsedInput.data,
         });
         const [action] = await db
           .select({ attempts: agentActions.attempts })
@@ -371,24 +546,110 @@ export async function runTaskPlan(planId: string): Promise<AgentTaskResponse> {
           evidenceId: run.actionId,
           completedAt: new Date(),
         });
-      } else {
-        const policy = evaluateActionPolicy("plan.synthesis");
-        if (policy.decision !== "allow") {
-          throw new PolicyBypassError();
+        continue;
+      }
+
+      if (modelDecision.decision === "human_required") {
+        const humanActionKey = `plan:${plan.id}:human:${next.id}:${decisionSequence}`;
+        try {
+          const humanPolicy = evaluateActionPolicy("plan.human.review");
+          if (humanPolicy.decision !== "allow") {
+            throw new PolicyBypassError();
+          }
+          await executeHumanReviewAction({
+            policyGrant: humanPolicy.grant,
+            idempotencyKey: humanActionKey,
+            request: modelDecision.request,
+            reason: modelDecision.reason,
+          });
+        } catch (error) {
+          if (!(error instanceof CorrectionRequiredError)) throw error;
+          const humanActionId = await currentActionId(humanActionKey);
+          if (!humanActionId) {
+            throw new TaskStateConflictError("Human review action was not persisted");
+          }
+          await persistDecision(
+            plan.id,
+            decisionSequence,
+            next.id,
+            generated,
+            humanActionId,
+          );
+          await updateStep(next.id, {
+            status: PLAN_STEP_STATUS.WAITING_HUMAN,
+            error: `${modelDecision.request} (${modelDecision.reason})`,
+            actionId: await currentActionId(humanActionKey),
+          });
+          await updatePlan(plan.id, {
+            status: PLAN_STATUS.WAITING_HUMAN,
+            failureInfo: {
+              stepId: next.id,
+              message: modelDecision.request,
+              reason: modelDecision.reason,
+            },
+          });
+          return getTaskSnapshot(plan.id);
         }
+      }
+
+      if (modelDecision.decision === "final") {
+        const synthesisStep =
+          steps.find(
+            (step) =>
+              step.toolName === "final.synthesis" &&
+              step.status !== PLAN_STEP_STATUS.COMPLETED &&
+              step.status !== PLAN_STEP_STATUS.CANCELLED,
+          ) ??
+          (await db
+            .insert(agentPlanSteps)
+            .values({
+              planId: plan.id,
+              sequence: Math.max(0, ...steps.map((step) => step.sequence)) + 1,
+              stepType: PLAN_STEP_TYPE.SYNTHESIS,
+              toolName: "final.synthesis",
+              input: { kind: "literal", value: {} },
+              dependencies: [...completedSequences],
+              status: PLAN_STEP_STATUS.PENDING,
+            })
+            .returning())[0];
+        if (!synthesisStep) throw new TaskStateConflictError("Missing final synthesis step");
+        await persistDecision(
+          plan.id,
+          decisionSequence,
+          synthesisStep.id,
+          generated,
+          decisionRun.actionId,
+        );
+        await db
+          .update(agentPlanSteps)
+          .set({ status: PLAN_STEP_STATUS.SKIPPED, updatedAt: new Date() })
+          .where(
+            and(
+              eq(agentPlanSteps.planId, plan.id),
+              inArray(agentPlanSteps.status, [
+                PLAN_STEP_STATUS.PENDING,
+                PLAN_STEP_STATUS.READY,
+                PLAN_STEP_STATUS.EXECUTING,
+                PLAN_STEP_STATUS.WAITING_HUMAN,
+              ]),
+              not(eq(agentPlanSteps.id, synthesisStep.id)),
+            ),
+          );
+        await updateStep(synthesisStep.id, {
+          status: PLAN_STEP_STATUS.EXECUTING,
+          startedAt: synthesisStep.startedAt ?? new Date(),
+          error: null,
+        });
+        const synthesisPolicy = evaluateActionPolicy("plan.synthesis");
+        if (synthesisPolicy.decision !== "allow") throw new PolicyBypassError();
         const run = await executePlanSynthesisAction({
-          policyGrant: policy.grant,
-          idempotencyKey: actionKey,
+          policyGrant: synthesisPolicy.grant,
+          idempotencyKey: `plan:${plan.id}:step:${synthesisStep.id}`,
           context: {
             originalRequest: plan.originalRequest,
             memory: asMemoryContext(plan.memoryContext),
-            stepResults: [...results.entries()].map(([sequence, result]) => ({
-              sequence,
-              toolName:
-                steps.find((item) => item.sequence === sequence)?.toolName ??
-                "unknown",
-              result,
-            })),
+            modelResponse: modelDecision.response,
+            stepResults: completedResults(steps),
           },
         });
         const [action] = await db
@@ -396,16 +657,17 @@ export async function runTaskPlan(planId: string): Promise<AgentTaskResponse> {
           .from(agentActions)
           .where(eq(agentActions.id, run.actionId))
           .limit(1);
-        await updateStep(next.id, {
+        await updateStep(synthesisStep.id, {
           status: PLAN_STEP_STATUS.COMPLETED,
           result: run.result,
           error: null,
-          attempt: action?.attempts ?? next.attempt + 1,
+          attempt: action?.attempts ?? synthesisStep.attempt + 1,
           actionId: run.actionId,
           evidenceId: run.actionId,
           completedAt: new Date(),
         });
-        await updatePlan(planId, { finalResult: run.result });
+        await updatePlan(plan.id, { finalResult: run.result });
+        continue;
       }
     } catch (error) {
       if (error instanceof CorrectionRequiredError) {
@@ -414,6 +676,7 @@ export async function runTaskPlan(planId: string): Promise<AgentTaskResponse> {
           next,
           error,
           error.strategy === "REQUEST_HUMAN",
+          `plan:${plan.id}:human:${next.id}:${decisionSequence}`,
         );
         return getTaskSnapshot(planId);
       }
@@ -506,5 +769,5 @@ export async function decideTask(input: {
     }
     return getTaskSnapshot(input.planId);
   }
-  return runTaskPlan(plan.id);
+  return runTaskPlan(plan.id, input.decision);
 }

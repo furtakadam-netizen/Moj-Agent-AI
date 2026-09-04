@@ -26,6 +26,10 @@ export interface RuntimeSchema<T> {
 export interface RegisteredTool<I, O> {
   name: string;
   description: string;
+  inputDescription?: string;
+  outputDescription?: string;
+  limitations?: string[];
+  exposeToModel?: boolean;
   inputSchema: RuntimeSchema<I>;
   outputSchema: RuntimeSchema<O>;
   requiresHumanGateway: boolean;
@@ -41,6 +45,12 @@ const flightsSearch: RegisteredTool<
 > = {
   name: "flights.search",
   description: "Wyszukuje i sortuje oferty lotów dla podanej trasy i daty.",
+  inputDescription:
+    "origin and destination are IATA airport codes, departureDate is ISO date, adults is a positive integer.",
+  outputDescription:
+    "Sorted flight offers with price, currency, route, airline, duration and source.",
+  limitations: ["Search only; does not book or purchase flights."],
+  exposeToModel: true,
   inputSchema: SearchFlightsBody,
   outputSchema: SearchFlightsResponse,
   requiresHumanGateway: false,
@@ -62,17 +72,37 @@ export function getRegisteredTool(
 export function listRegisteredTools(): Array<
   Pick<
     RegisteredTool<unknown, unknown>,
-    "name" | "description" | "requiresHumanGateway" | "policyAction"
+    | "name"
+    | "description"
+    | "inputDescription"
+    | "outputDescription"
+    | "limitations"
+    | "requiresHumanGateway"
+    | "policyAction"
+    | "idempotent"
   >
 > {
   return [...tools.values()].map(
-    ({ name, description, requiresHumanGateway, policyAction }) => ({
+    ({
       name,
       description,
+      inputDescription,
+      outputDescription,
+      limitations,
       requiresHumanGateway,
       policyAction,
+      idempotent,
+    }) => ({
+      name,
+      description,
+      inputDescription,
+      outputDescription,
+      limitations,
+      requiresHumanGateway,
+      policyAction,
+      idempotent: idempotent === true,
     }),
-  );
+  ).filter((tool) => tools.get(tool.name)?.exposeToModel !== false);
 }
 
 export function registerToolForTests(

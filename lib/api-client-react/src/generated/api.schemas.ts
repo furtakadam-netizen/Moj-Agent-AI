@@ -235,12 +235,43 @@ export type AgentTaskResponseFailureInfo = { [key: string]: unknown } | null;
  */
 export type AgentTaskResponseCancellationInfo = { [key: string]: unknown } | null;
 
+export type AgentTaskDecisionDecision = typeof AgentTaskDecisionDecision[keyof typeof AgentTaskDecisionDecision];
+
+
+export const AgentTaskDecisionDecision = {
+  tool_call: 'tool_call',
+  final: 'final',
+  human_required: 'human_required',
+} as const;
+
+export type AgentTaskDecisionSource = typeof AgentTaskDecisionSource[keyof typeof AgentTaskDecisionSource];
+
+
+export const AgentTaskDecisionSource = {
+  model: 'model',
+  fallback: 'fallback',
+} as const;
+
+export interface AgentTaskDecision {
+  decision: AgentTaskDecisionDecision;
+  /** @nullable */
+  tool: string | null;
+  reason: string;
+  /** @nullable */
+  response: string | null;
+  /** @nullable */
+  request: string | null;
+  source: AgentTaskDecisionSource;
+  createdAt: string;
+}
+
 export interface AgentTaskResponse {
   planId: string;
   status: AgentTaskResponseStatus;
   originalRequest: string;
   planVersion: number;
   currentStep: number;
+  decision: AgentTaskDecision | null;
   steps: AgentTaskStep[];
   finalResult: AgentMessageResponse | null;
   /** @nullable */

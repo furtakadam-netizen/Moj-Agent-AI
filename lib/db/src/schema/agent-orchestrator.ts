@@ -56,6 +56,8 @@ export const agentPlans = pgTable(
     memoryContext: jsonb("memory_context"),
     planVersion: integer("plan_version").notNull().default(1),
     currentStep: integer("current_step").notNull().default(0),
+    decisionCount: integer("decision_count").notNull().default(0),
+    executionStartedAt: timestamp("execution_started_at", { withTimezone: true }),
     finalResult: jsonb("final_result"),
     failureInfo: jsonb("failure_info"),
     cancellationInfo: jsonb("cancellation_info"),
@@ -77,6 +79,10 @@ export const agentPlans = pgTable(
     check(
       "agent_plans_current_step_nonnegative",
       sql`${table.currentStep} >= 0`,
+    ),
+    check(
+      "agent_plans_decision_count_nonnegative",
+      sql`${table.decisionCount} >= 0`,
     ),
   ],
 );
@@ -131,6 +137,52 @@ export const agentPlanSteps = pgTable(
     check(
       "agent_plan_steps_attempt_nonnegative",
       sql`${table.attempt} >= 0`,
+    ),
+  ],
+);
+
+export const agentPlanDecisions = pgTable(
+  "agent_plan_decisions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    planId: uuid("plan_id")
+      .notNull()
+      .references(() => agentPlans.id, { onDelete: "cascade" }),
+    stepId: uuid("step_id").references(() => agentPlanSteps.id, {
+      onDelete: "set null",
+    }),
+    sequence: integer("sequence").notNull(),
+    decision: text("decision").notNull(),
+    toolName: text("tool_name"),
+    input: jsonb("input"),
+    reason: text("reason"),
+    response: text("response"),
+    humanRequest: text("human_request"),
+    source: text("source").notNull().default("model"),
+    actionId: uuid("action_id").references(() => agentActions.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("agent_plan_decisions_plan_sequence_uidx").on(
+      table.planId,
+      table.sequence,
+    ),
+    index("agent_plan_decisions_plan_id_idx").on(table.planId),
+    check(
+      "agent_plan_decisions_valid_decision",
+      sql`${table.decision} IN ('tool_call', 'final', 'human_required')`,
+    ),
+    check(
+      "agent_plan_decisions_valid_source",
+      sql`${table.source} IN ('model', 'fallback')`,
+    ),
+    check(
+      "agent_plan_decisions_sequence_positive",
+      sql`${table.sequence} >= 1`,
     ),
   ],
 );

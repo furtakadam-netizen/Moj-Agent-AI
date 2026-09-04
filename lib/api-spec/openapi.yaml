@@ -390,6 +390,10 @@ components:
           type: number
         currentStep:
           type: number
+        decision:
+          allOf:
+            - $ref: "#/components/schemas/AgentTaskDecision"
+          nullable: true
         steps:
           type: array
           items:
@@ -413,7 +417,28 @@ components:
         completedAt:
           type: [string, "null"]
           format: date-time
-      required: [planId, status, originalRequest, planVersion, currentStep, steps, finalResult, failureInfo, cancellationInfo, createdAt, updatedAt, completedAt]
+      required: [planId, status, originalRequest, planVersion, currentStep, decision, steps, finalResult, failureInfo, cancellationInfo, createdAt, updatedAt, completedAt]
+    AgentTaskDecision:
+      type: object
+      properties:
+        decision:
+          type: string
+          enum: [tool_call, final, human_required]
+        tool:
+          type: [string, "null"]
+        reason:
+          type: string
+        response:
+          type: [string, "null"]
+        request:
+          type: [string, "null"]
+        source:
+          type: string
+          enum: [model, fallback]
+        createdAt:
+          type: string
+          format: date-time
+      required: [decision, tool, reason, response, request, source, createdAt]
     AgentTaskDecisionInput:
       type: object
       properties:

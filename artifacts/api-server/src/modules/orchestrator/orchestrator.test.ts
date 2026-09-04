@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { after, test } from "node:test";
 import {
   agentActions,
+  agentPlanDecisions,
   agentPlanSteps,
   agentPlans,
   agentTasks,
@@ -29,6 +30,10 @@ import {
   getTaskSnapshot,
   recoverInFlightPlans,
 } from "./orchestrator";
+import {
+  parseModelDecision,
+  setModelDecisionProviderForTests,
+} from "../ai/provider";
 import {
   registerToolForTests,
   type RegisteredTool,
@@ -97,6 +102,10 @@ after(async () => {
       .delete(agentTasks)
       .where(inArray(agentTasks.idempotencyKey, actionKeys));
   }
+});
+
+after(() => {
+  setModelDecisionProviderForTests(undefined);
 });
 
 test("planner persists and executes a two-step flight workflow", async () => {
@@ -379,4 +388,139 @@ test("startup recovery resumes a persisted READY plan", async () => {
   assert.ok(summary.recovered >= 1);
   assert.equal(recovered.status, "COMPLETED");
   assert.equal(recovered.steps[0]?.status, "COMPLETED");
+});
+
+test("model decision loop selects a tool, observes its result, then finalizes", async () => {
+  const key = `orchestrator-model-${randomUUID()}`;
+  planKeys.push(key);
+  let calls = 0;
+  setModelDecisionProviderForTests((context) => {
+    calls += 1;
+    if (context.stepResults.length === 0) {
+      return parseModelDecision({
+        decision: "tool_call",
+        tool: "flights.search",
+        input: {
+          origin: "WAW",
+          destination: "BCN",
+          departureDate: "2026-09-18",
+          adults: 2,
+        },
+        reason: "Potrzebuję ofert do porównania.",
+        next: "continue",
+      });
+    }
+    return parseModelDecision({
+      decision: "final",
+      response: "Mam wystarczające dane do krótkiego porównania.",
+      reason: "Wynik wyszukiwania zawiera oferty.",
+      next: "stop",
+    });
+  });
+  const result = await createTaskPlan({
+    message: "Znajdź najlepszy lot z Warszawy do Barcelony 18.09.2026 dla 2 osób.",
+    memory,
+    idempotencyKey: key,
+  });
+  assert.equal(result.status, "COMPLETED");
+  assert.equal(calls, 2);
+  assert.equal(result.decision?.source, "model");
+  const decisions = await db
+    .select()
+    .from(agentPlanDecisions)
+    .where(eq(agentPlanDecisions.planId, result.planId));
+  assert.deepEqual(
+    decisions.map((item) => item.decision),
+    ["tool_call", "final"],
+  );
+  for (let sequence = 1; sequence <= decisions.length; sequence += 1) {
+    actionKeys.push(`plan:${result.planId}:decision:${sequence}`);
+  }
+  for (const step of result.steps) {
+    actionKeys.push(`plan:${result.planId}:step:${step.id}`);
+  }
+});
+
+test("model can finalize a general request without a deterministic tool plan", async () => {
+  const key = `orchestrator-model-final-${randomUUID()}`;
+  planKeys.push(key);
+  setModelDecisionProviderForTests(() => ({
+    decision: "final",
+    response: "Zadanie nie wymaga narzędzia.",
+    reason: "Brak potrzeby wykonania akcji zewnętrznej.",
+    next: "stop",
+  }));
+  const result = await createTaskPlan({
+    message: "Przypomnij mi, żeby zrobić przerwę.",
+    memory,
+    idempotencyKey: key,
+  });
+  assert.equal(result.status, "COMPLETED");
+  assert.equal(result.decision?.decision, "final");
+  assert.equal(result.steps[0]?.toolName, "final.synthesis");
+  actionKeys.push(`plan:${result.planId}:decision:1`);
+  for (const step of result.steps) {
+    actionKeys.push(`plan:${result.planId}:step:${step.id}`);
+  }
+});
+
+test("model human_required enters Human Gateway and continues after approval", async () => {
+  const key = `orchestrator-model-human-${randomUUID()}`;
+  planKeys.push(key);
+  let approved = false;
+  setModelDecisionProviderForTests((context) => {
+    if (!approved) {
+      return {
+        decision: "human_required",
+        reason: "Potrzebna jest decyzja użytkownika.",
+        request: "Czy mam kontynuować przygotowanie odpowiedzi?",
+        next: "wait",
+      };
+    }
+    return {
+      decision: "final",
+      response: "Kontynuuję po decyzji użytkownika.",
+      reason: "Użytkownik zatwierdził kontynuację.",
+      next: "stop",
+    };
+  });
+  const waiting = await createTaskPlan({
+    message: "Przygotuj krótką notatkę.",
+    memory,
+    idempotencyKey: key,
+  });
+  assert.equal(waiting.status, "WAITING_HUMAN");
+  assert.equal(waiting.decision?.decision, "human_required");
+  const waitingStep = waiting.steps.find((step) => step.status === "WAITING_HUMAN");
+  assert.ok(waitingStep?.actionId);
+  approved = true;
+  const continued = await (await import("./orchestrator")).decideTask({
+    planId: waiting.planId,
+    decision: "APPROVE",
+    idempotencyKey: `decision-${randomUUID()}`,
+    ttlMs: 60_000,
+  });
+  assert.equal(continued.status, "COMPLETED");
+  assert.equal(continued.finalResult?.reply, "Kontynuuję po decyzji użytkownika.");
+  actionKeys.push(`plan:${waiting.planId}:decision:1`);
+  actionKeys.push(`plan:${waiting.planId}:decision:2`);
+  actionKeys.push(`plan:${waiting.planId}:human:${waitingStep?.id}:1`);
+  for (const step of continued.steps) {
+    actionKeys.push(`plan:${continued.planId}:step:${step.id}`);
+  }
+});
+
+test("strict model decision validation rejects unknown tools and malformed input", () => {
+  assert.throws(
+    () =>
+      parseModelDecision({
+        decision: "tool_call",
+        tool: "unknown.tool",
+        input: {},
+        reason: "bad",
+        next: "continue",
+        extra: true,
+      }),
+    /Unexpected model decision fields/,
+  );
 });

@@ -3,7 +3,13 @@ import type {
   MemoryContext,
 } from "@workspace/api-zod";
 import { handleAgentMessage } from "../agent/service";
-import { generateTaskSynthesis, type TaskSynthesisContext } from "../ai/provider";
+import {
+  generateModelDecision,
+  generateTaskSynthesis,
+  type ModelDecisionContext,
+  type GeneratedModelDecision,
+  type TaskSynthesisContext,
+} from "../ai/provider";
 import type { RegisteredTool } from "../tools/tool-registry";
 import {
   ActionInProgressError,
@@ -200,4 +206,87 @@ export async function executePlanSynthesisAction(input: {
     { maxAttempts: 2, initialInput: input.context },
   );
   return run;
+}
+
+export async function executeModelDecisionAction(input: {
+  policyGrant: PolicyGrant;
+  idempotencyKey: string;
+  context: ModelDecisionContext;
+}): Promise<PersistentRunResult<GeneratedModelDecision>> {
+  if (!isValidPolicyGrant(input.policyGrant, "plan.decision")) {
+    throw new PolicyBypassError();
+  }
+  const verifier: EvidenceVerifier<GeneratedModelDecision, { digest: string }> = {
+    capture(result) {
+      return { digest: canonicalDigest(result) };
+    },
+    verify(result, evidence) {
+      return {
+        valid: evidence.digest === canonicalDigest(result),
+        reason: "Model decision digest mismatch",
+      };
+    },
+  };
+  return runPersistentAction(
+    input.idempotencyKey,
+    "plan.decision",
+    (context: ModelDecisionContext) => generateModelDecision(context),
+    verifier,
+    {
+      maxAttempts: 1,
+      initialInput: input.context,
+    },
+  );
+}
+
+export async function executeHumanReviewAction(input: {
+  policyGrant: PolicyGrant;
+  idempotencyKey: string;
+  request: string;
+  reason: string;
+}): Promise<never> {
+  if (!isValidPolicyGrant(input.policyGrant, "plan.human.review")) {
+    throw new PolicyBypassError();
+  }
+  const verifier: EvidenceVerifier<
+    { __gateway: "human_required"; request: string; reason: string },
+    { request: string; reason: string }
+  > = {
+    capture(result) {
+      return { request: result.request, reason: result.reason };
+    },
+    verify() {
+      return {
+        valid: false,
+        reason: "Human Gateway approval is required",
+      };
+    },
+  };
+  await runPersistentAction(
+    input.idempotencyKey,
+    "plan.human.review",
+    async () => ({
+      __gateway: "human_required" as const,
+      request: input.request,
+      reason: input.reason,
+    }),
+    verifier,
+    {
+      maxAttempts: 1,
+      initialInput: {
+        request: input.request,
+        reason: input.reason,
+      },
+      correctionPolicy: {
+        decide: () => ({
+          strategy: "REQUEST_HUMAN" as const,
+          reason: "Human Gateway approval is required",
+        }),
+      },
+    },
+  );
+  throw new CorrectionRequiredError(
+    "REQUEST_HUMAN",
+    "Human Gateway approval is required",
+  );
 }

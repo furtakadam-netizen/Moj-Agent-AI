@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { AgentMessageResponse } from './agentMessageResponse';
+import type { AgentTaskDecision } from './agentTaskDecision';
 import type { AgentTaskResponseCancellationInfo } from './agentTaskResponseCancellationInfo';
 import type { AgentTaskResponseFailureInfo } from './agentTaskResponseFailureInfo';
 import type { AgentTaskResponseStatus } from './agentTaskResponseStatus';
@@ -17,6 +18,7 @@ export interface AgentTaskResponse {
   originalRequest: string;
   planVersion: number;
   currentStep: number;
+  decision: AgentTaskDecision | null;
   steps: AgentTaskStep[];
   finalResult: AgentMessageResponse | null;
   /** @nullable */

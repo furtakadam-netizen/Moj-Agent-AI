@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'wouter';
-import { useGetAgentStatus, useHealthCheck, useSearchFlights, useCreateAgentTask, getGetAgentStatusQueryKey, getHealthCheckQueryKey } from '@workspace/api-client-react';
+import { useGetAgentStatus, useHealthCheck, useSearchFlights, useCreateAgentTask, useDecideAgentTask, getGetAgentStatusQueryKey, getHealthCheckQueryKey } from '@workspace/api-client-react';
 import type { AgentMessageResponse, AgentTaskResponse, MemoryContext, FlightSearchResponse } from '@workspace/api-client-react';
 import { ArrowUp, CalendarDays, Check, ChevronDown, FileText, LoaderCircle, LockKeyhole, MessageSquareText, Plane, RefreshCw, Search, Send, SlidersHorizontal, Terminal, UserRound, X, Zap, Activity } from 'lucide-react';
 import { AgentMark, AgentShell } from '@/components/agent-shell';
@@ -40,7 +40,7 @@ function DotStatus({ state }: { state: string }) {
   return <span className={`inline-block h-1.5 w-1.5 rounded-full ${ready ? 'bg-primary' : state === 'working' ? 'bg-accent animate-breathe' : 'bg-muted-foreground/50'}`} />;
 }
 
-function MessageBubble({ item, onShowTools }: { item: ChatItem; onShowTools: (response: AgentMessageResponse) => void }) {
+function MessageBubble({ item, onShowTools, onHumanDecision, decisionPending }: { item: ChatItem; onShowTools: (response: AgentMessageResponse) => void; onHumanDecision: (planId: string, decision: 'APPROVE' | 'REJECT') => void; decisionPending: boolean }) {
   const isUser = item.role === 'user';
   const task = item.task;
   const taskStatus = task?.status;
@@ -66,6 +66,17 @@ function MessageBubble({ item, onShowTools }: { item: ChatItem; onShowTools: (re
               {index < task.steps.length - 1 && <span className="text-muted-foreground/40">→</span>}
             </span>)}
           </div>
+          {task.decision && <div className="mt-3 border-t border-border/70 pt-3" data-testid={`decision-plan-${item.id}`}>
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono-app text-[9px] uppercase tracking-[0.12em] text-primary">decyzja / {task.decision.source}</span>
+              <span className="rounded-full bg-primary/10 px-2 py-1 font-mono-app text-[9px] text-primary">{task.decision.decision}</span>
+            </div>
+            <p className="mt-2 text-xs leading-5 text-muted-foreground">{task.decision.response ?? task.decision.request ?? task.decision.reason}</p>
+            {task.decision.decision === 'human_required' && task.status === 'WAITING_HUMAN' && <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" disabled={decisionPending} onClick={() => onHumanDecision(task.planId, 'APPROVE')} className="rounded-lg bg-primary px-3 py-2 text-[10px] font-bold uppercase tracking-[0.08em] text-primary-foreground disabled:opacity-50" data-testid={`button-approve-${item.id}`}>Zatwierdź</button>
+              <button type="button" disabled={decisionPending} onClick={() => onHumanDecision(task.planId, 'REJECT')} className="rounded-lg border border-destructive/25 px-3 py-2 text-[10px] font-bold uppercase tracking-[0.08em] text-destructive disabled:opacity-50" data-testid={`button-reject-${item.id}`}>Odrzuć</button>
+            </div>}
+          </div>}
         </div>}
         {item.response?.toolResults?.length ? (
           <button type="button" onClick={() => onShowTools(item.response as AgentMessageResponse)} className="mt-2 inline-flex items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-2.5 py-1.5 font-mono-app text-[10px] uppercase tracking-[0.12em] text-primary transition-colors hover:bg-primary/10" data-testid={`button-tools-${item.id}`}>
@@ -148,6 +159,7 @@ export default function Workspace() {
   const statusQuery = useGetAgentStatus({ query: { queryKey: getGetAgentStatusQueryKey(), retry: 1 } });
   const healthQuery = useHealthCheck({ query: { queryKey: getHealthCheckQueryKey(), retry: 1 } });
   const sendTask = useCreateAgentTask();
+  const decideTask = useDecideAgentTask();
   const [messages, setMessages] = useState<ChatItem[]>(() =>
     conversationMemoryEnabled() ? readLocal<ChatItem[]>(CHAT_KEY, starterMessages) : starterMessages,
   );
@@ -190,6 +202,17 @@ export default function Workspace() {
     });
   };
   const pickSuggestion = (suggestion: string) => { setDraft(suggestion); window.setTimeout(() => document.getElementById('agent-composer')?.focus(), 0); };
+  const handleHumanDecision = (planId: string, decision: 'APPROVE' | 'REJECT') => {
+    decideTask.mutate({ planId, data: { decision, idempotencyKey: crypto.randomUUID(), ttlMs: 60_000 } }, {
+      onSuccess: (task) => setMessages((current) => current.map((item) => item.task?.planId === planId ? {
+        ...item,
+        content: task.finalResult?.reply ?? (task.status === 'WAITING_HUMAN' ? 'Zadanie nadal czeka na decyzję człowieka.' : task.status === 'FAILED' ? 'Zadanie zostało odrzucone.' : 'Zadanie zostało wznowione.'),
+        response: task.finalResult ?? item.response,
+        task,
+      } : item)),
+      onError: () => setSendError('Nie udało się zapisać decyzji. Spróbuj ponownie.')
+    });
+  };
 
   useEffect(() => {
     if (conversationMemoryEnabled()) {
@@ -210,7 +233,7 @@ export default function Workspace() {
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
         <section className="min-w-0 rounded-[26px] border border-border bg-background/50" data-testid="panel-conversation">
           <div className="flex items-center justify-between border-b border-border px-5 py-4 md:px-7"><div className="flex items-center gap-2.5"><MessageSquareText size={16} className="text-primary" /><span className="font-display text-sm font-semibold">Rozmowa bez etykiet</span></div><span className="font-mono-app text-[9px] uppercase tracking-[0.15em] text-muted-foreground">{messages.length} wpis{messages.length === 1 ? '' : 'y'}</span></div>
-           <div className="min-h-[410px] space-y-6 px-5 py-7 md:px-9 md:py-9">{messages.map((item) => <MessageBubble item={item} onShowTools={setToolResponse} key={item.id} />)}{sendTask.isPending && <MessageSkeleton />}{sendError && <div className="flex items-center gap-2 rounded-xl border border-destructive/20 bg-destructive/5 px-3 py-2.5 text-xs text-destructive" data-testid="text-send-error"><RefreshCw size={14} />{sendError}<button type="button" onClick={() => retryRequest && submit(undefined, retryRequest)} className="ml-auto font-semibold underline" data-testid="button-retry-message">Ponów</button></div>}</div>
+           <div className="min-h-[410px] space-y-6 px-5 py-7 md:px-9 md:py-9">{messages.map((item) => <MessageBubble item={item} onShowTools={setToolResponse} onHumanDecision={handleHumanDecision} decisionPending={decideTask.isPending} key={item.id} />)}{sendTask.isPending && <MessageSkeleton />}{sendError && <div className="flex items-center gap-2 rounded-xl border border-destructive/20 bg-destructive/5 px-3 py-2.5 text-xs text-destructive" data-testid="text-send-error"><RefreshCw size={14} />{sendError}<button type="button" onClick={() => retryRequest && submit(undefined, retryRequest)} className="ml-auto font-semibold underline" data-testid="button-retry-message">Ponów</button></div>}</div>
           <div className="relative border-t border-border p-4 md:p-5">
             {showFlights && <FlightPanel onClose={() => setShowFlights(false)} onResult={(result) => { setFlightResult(result); setShowFlights(false); }} />}
             {flightResult && <FlightResults result={flightResult} onClose={() => setFlightResult(undefined)} />}

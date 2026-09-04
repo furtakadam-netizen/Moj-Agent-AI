@@ -2,3 +2,4 @@
 - [Granica integralności Evidence](evidence-integrity-boundary.md) — HMAC wykrywa fałszowanie rekordu, lecz odporność na rollback/usunięcie wymaga zewnętrznego kotwiczenia.
 - [Kanonizacja digestów](canonical-digests.md) — wszystkie nowe bindingi i replay używają jednego canonical JSON; legacy hash tylko jawnie przy odczycie starych danych.
 - [Trwały recovery orchestratora](task-orchestrator-recovery.md) — startup wznawia tylko bezpieczne plany i idempotentne akcje przez te same klucze.
+- [Pętla decyzji modelu](model-decision-loop.md) — model zwraca wyłącznie walidowaną decyzję, a wykonanie zawsze przechodzi przez registry, policy, gateway i runner.
