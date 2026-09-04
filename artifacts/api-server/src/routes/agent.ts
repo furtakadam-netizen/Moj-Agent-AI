@@ -50,12 +50,16 @@ router.get("/agent/status", (_req, res) => {
       "Wyszukiwanie ofert lotniczych",
       "Wyszukiwanie noclegów",
       "Wyszukiwanie transportu lokalnego",
+      "Wyszukiwanie informacji w realnym internecie",
+      "Czytanie treści publicznych stron",
       "Modułowa architektura narzędzi",
     ],
     tools: [
       { id: "flights.search", label: "Loty", state: "ready" },
       { id: "hotels.search", label: "Hotele", state: "ready" },
       { id: "transport.search", label: "Transport", state: "ready" },
+      { id: "web.search", label: "Internet — wyszukiwanie", state: "ready" },
+      { id: "web.fetch", label: "Internet — treść stron", state: "ready" },
       { id: "cars.search", label: "Samochody", state: "planned" },
     ],
   });

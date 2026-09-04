@@ -25,6 +25,7 @@ import {
 } from "../policy/policy-engine";
 import { agentMessageVerifier } from "../verification/agent-message-verifier";
 import { canonicalDigest } from "../../lib/canonical-json";
+import { WebAccessError } from "../web/provider";
 
 export {
   ActionInProgressError,
@@ -156,38 +157,48 @@ export async function executeRegisteredToolAction(
     },
   };
 
-  return runPersistentAction(
-    input.idempotencyKey,
-    `tool.${input.tool.name}`,
-    async (toolInput: unknown, context) => {
-      if (input.tool.requiresHumanGateway && context.attempt === 1) {
-        return { __gateway: "human_required" } satisfies HumanGateResult;
-      }
-      return input.tool.execute(toolInput, {
-        ...context,
-        planId: input.planId,
-        stepId: input.stepId,
-      });
-    },
-    verifier,
-    {
-      maxAttempts: 3,
-      initialInput: parsedInput.data,
-      expiredLeasePolicy: input.tool.idempotent
-        ? "idempotent-takeover"
-        : "abort",
-      correctionPolicy: {
-        decide: ({ verification }) => ({
-          strategy: verification.reason?.includes("Human Gateway")
-            ? "REQUEST_HUMAN"
-            : input.tool.retryableOnVerificationFailure
-              ? "RETRY_SAME"
-            : "ABORT",
-          reason: verification.reason ?? "Registered tool output failed verification",
-        }),
+  try {
+    return await runPersistentAction(
+      input.idempotencyKey,
+      `tool.${input.tool.name}`,
+      async (toolInput: unknown, context) => {
+        if (input.tool.requiresHumanGateway && context.attempt === 1) {
+          return { __gateway: "human_required" } satisfies HumanGateResult;
+        }
+        return input.tool.execute(toolInput, {
+          ...context,
+          planId: input.planId,
+          stepId: input.stepId,
+        });
       },
-    },
-  );
+      verifier,
+      {
+        maxAttempts: 3,
+        initialInput: parsedInput.data,
+        expiredLeasePolicy: input.tool.idempotent
+          ? "idempotent-takeover"
+          : "abort",
+        correctionPolicy: {
+          decide: ({ verification }) => ({
+            strategy: verification.reason?.includes("Human Gateway")
+              ? "REQUEST_HUMAN"
+              : input.tool.retryableOnVerificationFailure
+                ? "RETRY_SAME"
+              : "ABORT",
+            reason: verification.reason ?? "Registered tool output failed verification",
+          }),
+        },
+      },
+    );
+  } catch (error) {
+    if (error instanceof WebAccessError && error.code === "HUMAN_BARRIER") {
+      throw new CorrectionRequiredError(
+        "REQUEST_HUMAN",
+        `Web access needs a human action: ${error.message}`,
+      );
+    }
+    throw error;
+  }
 }
 
 export async function executePlanSynthesisAction(input: {

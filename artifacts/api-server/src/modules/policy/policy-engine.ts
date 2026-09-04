@@ -16,6 +16,8 @@ const ACTION_POLICIES: Readonly<Record<string, PolicyDecision>> = {
   "flights.search": "allow",
   "hotels.search": "allow",
   "transport.search": "allow",
+  "web.search": "allow",
+  "web.fetch": "allow",
   "plan.synthesis": "allow",
   "plan.decision": "allow",
   "plan.human.review": "allow",

@@ -640,7 +640,7 @@ test("Tool Registry exposes the complete first travel tool family", () => {
   const tools = listRegisteredTools();
   assert.deepEqual(
     tools.map((tool) => tool.name),
-    ["flights.search", "hotels.search", "transport.search"],
+    ["flights.search", "hotels.search", "transport.search", "web.search", "web.fetch"],
   );
   for (const name of ["flights.search", "hotels.search", "transport.search"]) {
     const tool = getRegisteredTool(name);

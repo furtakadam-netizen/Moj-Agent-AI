@@ -5,3 +5,4 @@
 - [Pętla decyzji modelu](model-decision-loop.md) — model zwraca wyłącznie walidowaną decyzję, a wykonanie zawsze przechodzi przez registry, policy, gateway i runner.
 - [Daty w providerach trwałych](travel-provider-json-inputs.md) — po JSONB daty mogą wrócić jako stringi; provider zawsze normalizuje input przez swój schema przed obliczeniami.
 - [Constrainty CHECK w dev DB](drizzle-check-constraints.md) — drizzle-kit push może nie wykryć zmiany istniejącego constraintu o tej samej nazwie; po zmianie wartości sprawdź constraint bezpośrednio.
+- [Granica dostępu webowego](web-access-boundary.md) — treść internetu jest niezaufanym danymi, a CAPTCHA/logowanie/MFA przechodzą przez Human Gateway.
