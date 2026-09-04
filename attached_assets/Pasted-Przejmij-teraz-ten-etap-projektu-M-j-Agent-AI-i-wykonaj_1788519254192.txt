@@ -1,0 +1,110 @@
+Przejmij teraz ten etap projektu „Mój Agent AI” i wykonaj brakującą pracę po stronie kodu.
+
+Masz już potwierdzoną przyczynę problemu z OpenAI:
+
+HTTP 429
+type: insufficient_quota
+code: credit_balance_exhausted
+message: You have no credits remaining.
+
+Nie próbuj obchodzić tego fallbackiem ani automatycznym retry. To nie jest chwilowy rate limit, tylko trwały brak środków do czasu działania człowieka.
+
+Wprowadź teraz bezpieczną obserwowalność błędów OpenAI.
+
+W artifacts/api-server/src/modules/ai/provider.ts dodaj strukturalną obsługę błędów providera zawierającą co najmniej:
+
+status
+providerCode
+providerType
+providerMessage
+requestId
+retryAfter
+
+requestId pobieraj z:
+
+x-request-id
+
+a jeśli go nie ma, z:
+
+request-id
+
+retryAfter pobieraj z Retry-After, jeśli provider go zwróci.
+
+Nie zapisuj ani nie loguj:
+
+* Authorization;
+* API key;
+* sekretów;
+* pełnego request body;
+* niepotrzebnych danych użytkownika.
+
+Powiąż provider request ID z istniejącym przepływem wykonania tak, aby później można było prześledzić:
+
+planId
+→ decision sequence
+→ provider requestId
+
+Jeżeli istniejące failureInfo nadaje się do tego celu, rozszerz je zamiast tworzyć osobny równoległy mechanizm.
+
+Dla błędów:
+
+insufficient_quota
+credit_balance_exhausted
+
+rozpoznaj je jako trwały błąd providera / konfiguracji konta.
+
+Dla takiego błędu:
+
+retry = false
+
+Nie dodawaj exponential backoff dla credit_balance_exhausted.
+
+Zachowaj jawne rozróżnienie:
+
+source: "model"
+source: "fallback"
+
+Fallback nigdy nie może zostać przedstawiony jako prawdziwa decyzja modelu.
+
+Jeżeli provider nie wykonał prawdziwej decyzji modelu, system nie może uznać przepływu:
+
+MODEL → TOOL → RESULT → MODEL
+
+za potwierdzony.
+
+Nie przebudowuj teraz:
+
+* Policy Engine;
+* Action Gateway;
+* Persistent Runnera;
+* Evidence;
+* Human Gateway;
+
+chyba że konkretna, minimalna zmiana jest konieczna do prawidłowego zapisania błędu.
+
+Nie wykonuj szerokiego refaktoru.
+
+Nie wdrażaj kolejnego dużego etapu.
+
+Wykonaj tylko minimalną sensowną weryfikację:
+
+* backend typecheck;
+* testy dotyczące zmienionego zachowania błędów providera;
+* git diff --check.
+
+Nie wykonuj ponownie płatnego requestu do OpenAI, dopóki nie dostaniesz ode mnie:
+
+Quota naprawiona — ponów test
+
+Po zakończeniu odpowiedz mi krótko:
+
+1. jakie pliki zmieniłeś;
+2. gdzie zapisujesz requestId;
+3. jak rozpoznajesz credit_balance_exhausted;
+4. czy ten błąd uruchamia retry;
+5. czy source: "fallback" nadal jest jednoznaczne;
+6. czego dokładnie potrzebujesz ode mnie przed finalnym testem prawdziwego MODEL → TOOL → RESULT → MODEL.
+
+Nie wykonuj niczego poza tym zakresem.
+
+Link do projektu: https://replit.com/@furtakadam/Moj-Agent-AI
