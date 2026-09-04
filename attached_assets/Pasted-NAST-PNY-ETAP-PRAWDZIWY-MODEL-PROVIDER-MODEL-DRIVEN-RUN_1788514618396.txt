@@ -1,0 +1,315 @@
+NASTĘPNY ETAP — PRAWDZIWY MODEL PROVIDER + MODEL-DRIVEN RUNTIME
+
+Pracuj bezpośrednio w obecnym projekcie „Mój Agent AI”.
+
+CEL
+
+Dotychczasowa architektura Decision Loop jest gotowa, ale aktualny runtime korzysta głównie z deterministicDecision() jako fallbacku, ponieważ środowisko nie ma skonfigurowanego aktywnego providera modelowego.
+
+Teraz chcemy zrobić najważniejszy krok:
+
+Prawdziwy model ma przejąć podejmowanie decyzji w runtime.
+
+Nie przebudowuj systemu od zera.
+
+Nie wracaj do zakończonych audytów.
+
+Nie usuwaj istniejących mechanizmów:
+
+* Policy Engine;
+* Action Gateway;
+* Persistent Runner;
+* Orchestrator;
+* Evidence;
+* Human Gateway;
+* Tool Registry;
+* trwałych planów;
+* agent_plan_decisions;
+* retry;
+* idempotencji;
+* recovery.
+
+1. PROVIDER MODELowy
+
+Skonfiguruj istniejącą abstrakcję providera tak, aby można było podłączyć rzeczywisty model zgodnie z obecnym interfejsem.
+
+Wykorzystaj istniejącą obsługę OpenAI-compatible API, jeżeli jest już obecna.
+
+Nie twórz nowego, równoległego systemu wywoływania modeli.
+
+Provider powinien:
+
+* otrzymywać cel użytkownika;
+* otrzymywać aktualny stan planu;
+* otrzymywać wyniki wykonanych narzędzi;
+* otrzymywać MemoryContext;
+* otrzymywać dostępne Tools z Tool Registry;
+* zwracać wyłącznie ścisłą decyzję:
+    * tool_call
+    * final
+    * human_required.
+
+2. MODEL MA BYĆ PRAWDZIWYM ŹRÓDŁEM DECYZJI
+
+W normalnym runtime:
+
+USER GOAL
+   ↓
+MODEL
+   ↓
+DECISION
+   ↓
+VALIDATION
+   ↓
+POLICY
+   ↓
+ACTION GATEWAY
+   ↓
+PERSISTENT RUNNER
+   ↓
+RESULT
+   ↓
+MODEL
+   ↓
+NEXT DECISION
+
+Model ma faktycznie sterować kolejnym krokiem.
+
+Nie wolno wykonywać automatycznie:
+
+flights → hotels → transport → final
+
+jeżeli model nie podjął takich decyzji.
+
+Nie dodawaj ukrytych reguł, które wymuszają określoną kolejność.
+
+3. FALLBACK
+
+deterministicDecision() ma pozostać.
+
+Ale jego rola musi być jednoznaczna:
+
+FALLBACK = awaryjne zabezpieczenie, a nie normalny mózg agenta.
+
+Jeżeli prawdziwy provider działa i zwraca prawidłową decyzję:
+
+source = "model"
+
+Jeżeli provider jest niedostępny albo wystąpi błąd infrastrukturalny:
+
+source = "fallback"
+
+Nie ukrywaj przełączenia na fallback.
+
+Każda decyzja musi mieć prawidłowo zapisane źródło.
+
+4. NIE UKRYWAJ BŁĘDÓW MODELU
+
+Jeżeli provider odpowiada HTTP 2xx, ale model zwraca niepoprawną decyzję albo JSON nie przechodzi walidacji:
+
+* nie udawaj, że była to decyzja modelu;
+* zastosuj istniejącą politykę błędów;
+* jeżeli architektura przewiduje fallback dla takiego przypadku, oznacz decyzję jako fallback;
+* zapisz dokładną przyczynę przełączenia.
+
+Nie wolno cicho zamieniać:
+
+model decision
+
+na:
+
+deterministic decision
+
+bez śladu w systemie.
+
+5. KONTEKST DLA MODELU
+
+Przed KAŻDĄ decyzją model musi otrzymać aktualny stan:
+
+* originalRequest;
+* aktualny plan;
+* wykonane kroki;
+* wyniki poprzednich narzędzi;
+* MemoryContext;
+* poprzednią decyzję Human Gateway, jeżeli istnieje;
+* aktualną listę dostępnych Tools.
+
+W szczególności wynik flights.search, hotels.search lub transport.search musi być dostępny modelowi przed następną decyzją.
+
+Model nie może podejmować kolejnej decyzji wyłącznie na podstawie nazwy poprzedniego narzędzia.
+
+6. TEST PRAWDZIWEGO MODEL-DRIVEN ZACHOWANIA
+
+Po konfiguracji uruchom rzeczywisty provider modelowy.
+
+Nie używaj kontrolowanego provider override jako głównego dowodu.
+
+Przetestuj minimum:
+
+TEST A
+
+Znajdź mi hotel w Barcelonie na 3 noce.
+
+Model powinien sam zdecydować, że potrzebuje hotels.search.
+
+Nie powinien uruchamiać flights.search tylko dlatego, że jest dostępny.
+
+TEST B
+
+Znajdź najlepszy lot do Barcelony na 18 września 2026 dla 2 osób.
+
+Model powinien zdecydować o flights.search.
+
+TEST C
+
+Zaplanuj mi kompletny wyjazd do Barcelony na 18 września 2026 dla 2 osób.
+
+Model może użyć:
+
+* flights.search;
+* hotels.search;
+* transport.search;
+
+ale NIE narzucaj kolejności.
+
+Jeżeli model uzna, że któreś narzędzie nie jest potrzebne, zaakceptuj tę decyzję.
+
+7. NAJWAŻNIEJSZY TEST OBSERWACJI
+
+W jednym zadaniu sprawdź, czy:
+
+MODEL
+ ↓
+TOOL
+ ↓
+RESULT
+ ↓
+MODEL
+
+rzeczywiście występuje.
+
+Czyli:
+
+1. model wybiera pierwsze narzędzie;
+2. narzędzie wykonuje się;
+3. jego rzeczywisty wynik trafia do kontekstu;
+4. model otrzymuje ten wynik;
+5. model podejmuje kolejną decyzję na podstawie wyniku.
+
+To jest kluczowy dowód, że mamy prawdziwy Decision Loop.
+
+8. TRWAŁOŚĆ DECYZJI
+
+Każda decyzja modelu ma zostać zapisana w:
+
+agent_plan_decisions
+
+z informacją co najmniej:
+
+* decision;
+* tool;
+* input;
+* source;
+* reason;
+* sequence;
+* Action ID, jeżeli dotyczy.
+
+Jeżeli istnieją już odpowiednie pola, wykorzystaj je zamiast tworzyć duplikaty.
+
+9. HUMAN GATEWAY
+
+Sprawdź, że model może zwrócić:
+
+human_required
+
+i że:
+
+MODEL
+ ↓
+HUMAN GATEWAY
+ ↓
+CZŁOWIEK
+ ↓
+WZNOWIENIE
+ ↓
+MODEL
+
+działa bez resetowania całego zadania.
+
+Nie dodawaj nowych mechanizmów, jeżeli istniejące już to obsługują.
+
+10. KONFIGURACJA SEKRETÓW
+
+Nie wpisuj żadnych kluczy API do kodu.
+
+Użyj istniejącego mechanizmu environment/secrets.
+
+Nie wypisuj kluczy ani wartości sekretów w logach, testach ani raporcie.
+
+Jeżeli środowisko nie posiada jeszcze poprawnie skonfigurowanego sekretu providera, jasno wskaż dokładnie, czego brakuje i przygotuj kod tak, aby po dodaniu sekretu działał bez kolejnej przebudowy.
+
+11. NIE PRÓBUJ „OSZUKAĆ” TESTU
+
+Nie buduj testu, który udaje prawdziwy model.
+
+Nie hardcoduj odpowiedzi modelu.
+
+Nie dodawaj reguł typu:
+
+if Barcelona -> hotels
+if complete trip -> flights + hotels + transport
+
+Celem tego etapu jest właśnie sprawdzenie, czy decyzje podejmuje model.
+
+12. WERYFIKACJA
+
+Uruchom:
+
+* wszystkie istniejące testy;
+* nowe testy provider/runtime;
+* typecheck;
+* frontend build;
+* API build;
+* git diff --check;
+* smoke test.
+
+Jeżeli pełny test wymaga aktywnego sekretu API i nie jest możliwy bez niego, nie udawaj PASS.
+
+Wyraźnie rozdziel:
+
+zweryfikowane bez providera
+
+od:
+
+zweryfikowane z rzeczywistym providerem modelowym.
+
+RAPORT KOŃCOWY
+
+Podaj:
+
+1. STATUS
+2. jaki provider/interfejs został podłączony;
+3. czy prawdziwy model działa w runtime;
+4. ile decyzji miało source=model;
+5. ile miało source=fallback;
+6. wyniki TEST A/B/C;
+7. czy model rzeczywiście wybiera narzędzia;
+8. czy model może zmieniać kolejność;
+9. czy model może pomijać narzędzia;
+10. czy wyniki narzędzi trafiają do następnej decyzji;
+11. czy Human Gateway działa;
+12. wyniki wszystkich testów;
+13. ograniczenia;
+14. jeden najlepszy następny etap.
+
+NAJWAŻNIEJSZA ZASADA
+
+Po tym etapie chcemy móc uczciwie powiedzieć:
+
+„Model nie tylko odpowiada użytkownikowi. Model podejmuje decyzje, uruchamia narzędzia, obserwuje ich wyniki i na ich podstawie decyduje, co zrobić dalej.”
+
+Jeżeli nie uda się osiągnąć tego w 100%, nie maskuj problemu fallbackiem.
+
+Pokaż dokładnie, gdzie jest ograniczenie.
+
+Pracuj samodzielnie przez cały etap. Nie pytaj mnie o zgodę na każdy krok.
