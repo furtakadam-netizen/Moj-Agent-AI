@@ -1,0 +1,62 @@
+Kontynuuj od tego raportu i dokończ weryfikację bieżącej zmiany. Nie rozszerzaj zakresu i nie przechodź jeszcze do kolejnego etapu projektu.
+
+Masz już potwierdzone:
+
+* strukturalny błąd providera w provider.ts;
+* retryable: false dla insufficient_quota / credit_balance_exhausted;
+* zapis bezpiecznych metadanych providera do istniejącego failureInfo;
+* możliwość śledzenia planId → decisionSequence → provider.requestId;
+* zatrzymanie fallbacku dla trwałego błędu quota.
+
+Teraz sprawdź i dokończ raport dla pozostałych wymagań.
+
+Potwierdź konkretnie:
+
+1. Czy po credit_balance_exhausted może zostać uruchomione jakiekolwiek narzędzie przez fallback — TAK/NIE.
+2. Czy akcja w Persistent Runnerze zostaje oznaczona jako terminalna — TAK/NIE.
+3. Czy ponowne wywołanie dokładnie tej samej akcji może wykonać kolejny request do OpenAI — TAK/NIE.
+4. Jak technicznie Runner rozpoznaje, że ta akcja jest terminalna.
+5. Czy ogólny retry dla innych błędów pozostał bez zmian — TAK/NIE.
+6. Czy zwykły retryowalny 429 rate_limit nadal może być retryowany zgodnie z dotychczasową semantyką — TAK/NIE.
+7. Czy source: "model" może zostać zapisane po nieudanym wywołaniu providera — odpowiedź powinna być NIE.
+8. Czy plan po trwałym błędzie quota kończy się jako FAILED — TAK/NIE.
+9. Czy failureInfo zawiera requestId i bezpieczne dane providera — TAK/NIE.
+
+Następnie uruchom wyłącznie lokalną/minimalną weryfikację bez prawdziwego requestu OpenAI:
+
+* testy dotyczące providera/orchestratora/runnera zmienione w tym etapie;
+* backend typecheck;
+* git diff --check.
+
+Jeżeli którykolwiek test nie przechodzi, napraw wyłącznie regresję związaną z tym etapem.
+
+Nie wykonuj pełnego realnego taska przez OpenAI, bo quota nadal jest zewnętrzną blokadą.
+
+Na końcu podaj mi kompletny, krótki raport:
+
+* zmienione pliki;
+* wynik testów;
+* wynik typecheck;
+* wynik git diff --check;
+* fallback zatrzymany: TAK/NIE;
+* akcja terminalna: TAK/NIE;
+* drugi request dla tej samej terminalnej akcji możliwy: TAK/NIE;
+* retry innych błędów bez zmian: TAK/NIE;
+* plan kończy się FAILED: TAK/NIE;
+* failureInfo poprawne: TAK/NIE;
+* czy kod jest gotowy do jednego prawdziwego testu po naprawieniu quota: TAK/NIE.
+
+Jeżeli wszystko jest poprawne, zakończ ten etap i wskaż tylko:
+
+HUMAN ACTION REQUIRED
+
+Co mam zrobić:
+Naprawić/dodać kredyty API OpenAI dla projektu używanego przez OPENAI_API_KEY.
+
+Dlaczego:
+Bez aktywnej quota nie da się wykonać prawdziwego MODEL → TOOL → RESULT → MODEL.
+
+Co mam Ci zwrócić:
+Quota naprawiona — ponów test
+
+Nie przechodź dalej bez tego raportu.
