@@ -35,6 +35,7 @@ import {
 } from "../policy/policy-engine";
 import {
   createPlanDraft,
+  isWebResearchRequest,
   resolvePlanInput,
   validatePlanDraft,
   type PlanInputExpression,
@@ -46,11 +47,13 @@ import {
   type HumanDecision,
 } from "../human/human-gateway";
 import type {
+  GeneratedModelDecision,
   ModelDecision,
   ModelDecisionContext,
   ResearchStateSummary,
 } from "../ai/provider";
 import {
+  applyResearchCompletionGuard,
   evaluateResearchState,
   getOpenAIProviderErrorMetadata,
   PARTIAL_RESEARCH_RESPONSE_PREFIX,
@@ -417,6 +420,36 @@ function decisionContext(
   };
 }
 
+function researchStateForPlan(
+  plan: StoredPlan,
+  steps: StoredStep[],
+  reviewDecision?: string,
+): ResearchStateSummary | undefined {
+  if (
+    !isWebResearchRequest(plan.originalRequest) &&
+    !steps.some(
+      (step) => step.toolName === "web.search" || step.toolName === "web.fetch",
+    )
+  ) {
+    return undefined;
+  }
+  return evaluateResearchState(decisionContext(plan, steps, reviewDecision));
+}
+
+function withResearchCompletionGuard(
+  plan: StoredPlan,
+  steps: StoredStep[],
+  generated: GeneratedModelDecision,
+  reviewDecision?: string,
+): GeneratedModelDecision {
+  const state = researchStateForPlan(plan, steps, reviewDecision);
+  if (!state) return generated;
+  return applyResearchCompletionGuard(
+    decisionContext(plan, steps, reviewDecision),
+    generated,
+  );
+}
+
 async function persistDecision(
   planId: string,
   sequence: number,
@@ -578,6 +611,35 @@ export async function runTaskPlan(
 
     if (!next) {
       if (completedSequences.size === steps.length) {
+        const researchState = researchStateForPlan(plan, steps, reviewDecision);
+        if (researchState && researchState.stopReason !== "complete") {
+          const reason = researchState.stopReason ?? "insufficient_evidence";
+          const partialState: ResearchStateSummary = {
+            ...researchState,
+            stopReason: reason,
+          };
+          const partialResult = buildPartialResearchResult(
+            steps,
+            partialState,
+            reason,
+          );
+          if (!partialResult) {
+            throw new TaskStateConflictError(
+              "Research plan cannot complete without evidence or a partial result",
+            );
+          }
+          await updatePlan(planId, {
+            status: PLAN_STATUS.FAILED,
+            failureInfo: {
+              planId,
+              message: `Research zakończony częściowo: ${reason}`,
+              kind: "PARTIAL_RESULT",
+              partialResult: true,
+            },
+            finalResult: partialResult,
+          });
+          continue;
+        }
         await updatePlan(planId, {
           status: PLAN_STATUS.COMPLETED,
           completedAt: new Date(),
@@ -613,7 +675,12 @@ export async function runTaskPlan(
         idempotencyKey: `plan:${plan.id}:decision:${decisionSequence}`,
         context: decisionContext(plan, steps, reviewDecision),
       });
-      const generated = decisionRun.result;
+      const generated = withResearchCompletionGuard(
+        plan,
+        steps,
+        decisionRun.result,
+        reviewDecision,
+      );
       const modelDecision = generated.decision;
 
       if (modelDecision.decision === "tool_call") {

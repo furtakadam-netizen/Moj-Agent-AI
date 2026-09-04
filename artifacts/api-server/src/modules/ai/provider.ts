@@ -288,7 +288,8 @@ export type ResearchStopReason =
   | "budget"
   | "stagnation"
   | "no_new_sources"
-  | "no_new_queries";
+  | "no_new_queries"
+  | "insufficient_evidence";
 
 export interface ResearchSlotState {
   id: string;
@@ -1093,6 +1094,11 @@ const enforceResearchCoverage = (
     source: "fallback",
   };
 };
+
+export const applyResearchCompletionGuard = (
+  context: ModelDecisionContext,
+  generated: GeneratedModelDecision,
+): GeneratedModelDecision => enforceResearchCoverage(context, generated);
 
 const fallbackDecision = (
   context: ModelDecisionContext,

@@ -20,3 +20,9 @@ Modelowa decyzja `final` nie może zakończyć researchu, jeśli stan nie ma pe�
 **Why:** Model potrafi zakończyć pętlę po samym wyszukaniu, a quota failure podczas syntezy nie powinien ani tworzyć fałszywego COMPLETE, ani wymuszać udawanej decyzji modelowej.
 
 **How to apply:** Weryfikuj coverage przed utworzeniem syntezy; jeśli wszystkie evidence requirements są potwierdzone, fallback może wybrać najlepiej udokumentowaną opcję i wypisać fakty/źródła, bez uzupełniania brakujących parametrów.
+
+Replay decyzji z Persistent Runnera musi przejść przez Research Completion Guard po odczycie wyniku, ponieważ zapisany wcześniej `FALLBACK final` omija ponowne wykonanie providera. Ostatni wspólny punkt ustawiający `COMPLETED` wymaga tej samej walidacji jako defense in depth.
+
+**Why:** W runtime replay może zwrócić decyzję wygenerowaną przed poprawką lub poza aktualną ścieżką providera; bez guardu w orchestratorze plan może przejść od niepełnego researchu do `COMPLETED`.
+
+**How to apply:** Waliduj replayowany wynik przed rozgałęzieniem na tool/final oraz ponownie przed trwałym ustawieniem statusu planu. Przy niepełnym coverage kontynuuj deterministycznie, a jeśli nie ma kroku — zapisz `PARTIAL_RESULT` z rzeczywistym powodem.
