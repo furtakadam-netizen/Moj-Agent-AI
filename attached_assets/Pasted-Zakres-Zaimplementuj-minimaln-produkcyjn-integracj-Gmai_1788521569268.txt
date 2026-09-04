@@ -1,0 +1,119 @@
+Zakres
+
+Zaimplementuj minimalną, produkcyjną integrację Gmail w istniejącej architekturze agenta, bez kolejnego pełnego audytu.
+
+Dodaj narzędzia:
+
+* gmail.search(query, maxResults) — zwraca uporządkowane metadane wiadomości;
+* gmail.read(messageId) — zwraca treść tekstową wiadomości;
+* gmail.draft(to, subject, body, replyToMessageId?) — tworzy szkic;
+* gmail.send — wysyła wiadomość po zatwierdzeniu.
+
+Frontend powinien zawierać wyłącznie status połączenia Gmail, akcję podłączenia oraz komunikaty HUMAN_ACTION i approval.
+
+Architektura
+
+Wykorzystaj istniejące komponenty:
+
+* Tool Registry;
+* Policy Engine;
+* Action Gateway;
+* Persistent Runner;
+* Evidence;
+* Orchestrator;
+* HUMAN_APPROVAL;
+* HUMAN_ACTION.
+
+Ustal politykę:
+
+gmail.search → ALLOW
+gmail.read → ALLOW
+gmail.draft → ALLOW
+gmail.send → HUMAN_APPROVAL
+
+Obsłuż przepływy:
+
+cel użytkownika
+→ gmail.search
+→ gmail.read
+→ synteza
+
+oraz:
+
+gmail.read
+→ przygotowanie odpowiedzi
+→ gmail.send
+→ HUMAN_APPROVAL
+→ wysłanie
+→ wynik końcowy
+
+Jeśli brak autoryzacji, wznowienie tego samego planu musi nastąpić po zakończeniu OAuth.
+
+Szkice zapisuj w najmniejszym sensownym rozwiązaniu: lokalnie/backendowo albo w Gmail Drafts. Decyzję opisz w raporcie.
+
+Bezpieczeństwo
+
+* Nie pozwalaj ominąć approval dla gmail.send inną ścieżką.
+* Tokenów OAuth nie zapisuj w logach, Evidence ani odpowiedziach API.
+* Przechowuj credentials zgodnie z istniejącą architekturą sekretów.
+* Jeśli brakuje mechanizmu przechowywania OAuth, dodaj tylko minimalne rozwiązanie.
+* Przypisz credentials i operacje Gmail logicznie do obecnego ownerScope = anonymous.
+* Nie buduj teraz pełnego systemu wieloużytkownikowego.
+* Wykorzystaj istniejący HUMAN_ACTION dla logowania, OAuth, zgód i kodów.
+* Jeśli API modelu jest niedostępne z powodu quota, nie wykonuj płatnych prób; użyj kontrolowanych wywołań lub fixture i jasno oznacz ograniczenie.
+
+Testy
+
+Dodaj testy obejmujące:
+
+* gmail.search;
+* gmail.read;
+* gmail.draft;
+* wymóg approval dla gmail.send;
+* brak autoryzacji → HUMAN_ACTION;
+* wznowienie planu po autoryzacji;
+* brak tokenów w logach, Evidence i odpowiedziach API;
+* kontrolowane wysłanie po approval.
+
+Nie wykonuj pełnego audytu pozostałej części projektu.
+
+Kryteria ukończenia
+
+Etap uznaj za ukończony, gdy potwierdzisz:
+
+REAL Gmail connection
+→ search
+→ read
+
+oraz:
+
+draft/send
+→ approval
+→ send
+
+Jeśli OAuth wymaga działania użytkownika, zatrzymaj wykonanie i zwróć:
+
+HUMAN ACTION REQUIRED
+Co mam zrobić:
+[...]
+Dlaczego:
+[...]
+Co mam Ci zwrócić:
+[...]
+
+Nie deklaruj pełnego przepływu model-driven, jeśli model nie został faktycznie użyty.
+
+Raport końcowy
+
+Po implementacji podaj krótko:
+
+1. zmienione pliki;
+2. utworzone narzędzia Gmail;
+3. sposób działania OAuth;
+4. miejsce przechowywania credentials;
+5. obsługę braku autoryzacji i HUMAN_ACTION;
+6. obsługę gmail.send i approval;
+7. status integracji: REAL lub MOCK;
+8. wykonane testy;
+9. nową możliwość agenta;
+10. rekomendowaną następną integrację.
