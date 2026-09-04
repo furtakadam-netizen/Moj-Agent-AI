@@ -336,9 +336,9 @@ const MARKET_DEFINITIONS: MarketDefinition[] = [
     label: "Poland",
     shortCode: "PL",
     queryTerms: ["Poland", "Polish"],
-    requestPattern: /\b(polsk\w*|poland|polish|pln|pl)\b/i,
+    requestPattern: /\b(polsk\w*|polsc\w*|poland|polish|pln|pl)\b/i,
     evidencePattern:
-      /\b(polsk\w*|poland|polish|pln)\b|(?:^|[./-])pl(?:[./-]|$)/i,
+      /\b(polsk\w*|polsc\w*|poland|polish|pln)\b|(?:^|[./-])pl(?:[./-]|$)/i,
   },
   {
     key: "netherlands",
@@ -546,6 +546,58 @@ const searchQuery = (
   return typeof literal?.query === "string" ? literal.query : "";
 };
 
+const allResearchDefinitions = (): ResearchSlotDefinition[] => [
+  ...RESEARCH_FOCUSES,
+  ...MARKET_SLOTS,
+  ...MARKET_DETAIL_SLOTS,
+  SOURCES_SLOT,
+];
+
+const searchResultForUrl = (
+  steps: ModelDecisionContext["stepResults"],
+  url: string,
+): ModelDecisionContext["stepResults"][number][] =>
+  steps.filter(
+    (step) =>
+      step.toolName === "web.search" &&
+      webSearchResults(step).some((result) => result.url === url),
+  );
+
+const evidenceTextForStep = (
+  step: ModelDecisionContext["stepResults"][number],
+  steps: ModelDecisionContext["stepResults"],
+  market?: MarketDefinition,
+): string => {
+  const base = [searchQuery(step), resultText(step.result)];
+  if (step.toolName === "web.fetch") {
+    const url = asResultRecord(step.result)?.url;
+    if (typeof url === "string") {
+      base.push(
+        ...searchResultForUrl(steps, url)
+          .map((search) => searchQuery(search))
+          .filter((query) => {
+            if (!market) return true;
+            const mentionedMarkets = MARKET_DEFINITIONS.filter((candidate) =>
+              candidate.evidencePattern.test(query),
+            );
+            return (
+              mentionedMarkets.length === 1 &&
+              mentionedMarkets[0]?.key === market.key
+            );
+          }),
+      );
+    }
+  }
+  return base.join(" ");
+};
+
+const slotMatchesEvidence = (
+  slot: ResearchSlotDefinition,
+  text: string,
+): boolean =>
+  slot.evidencePattern.test(text) &&
+  (!slot.market || slot.market.evidencePattern.test(text));
+
 const queryHash = (query: string): string =>
   createHash("sha256")
     .update(normalizeSearchQuery(query).toLocaleLowerCase("en-US"))
@@ -566,17 +618,69 @@ const allUsedQueryHashes = (
 const requestedResearchSlots = (
   request: string,
 ): ResearchSlotDefinition[] => {
-  const explicitMarkets = MARKET_SLOTS.filter((slot) =>
-    slot.requestPattern?.test(request),
+  const explicitMarkets = MARKET_DEFINITIONS.filter((market) =>
+    market.requestPattern.test(request),
   );
+  const pricingRequested = RESEARCH_FOCUSES.some(
+    (focus) => focus.id === "pricing" && focus.requestPattern?.test(request),
+  );
+  const availabilityRequested = RESEARCH_FOCUSES.some(
+    (focus) => focus.id === "availability" && focus.requestPattern?.test(request),
+  );
+  const locationRequested =
+    /\b(rynk\w*|region\w*|market|country|countries|kraju|krajach|lokalizac\w*)\b/i.test(
+      request,
+    );
+  const hasMarketSpecificRequirements =
+    explicitMarkets.length > 0 &&
+    (pricingRequested || availabilityRequested);
   const slots = RESEARCH_FOCUSES.filter(
     (focus) =>
       focus.kind === "EVIDENCE_REQUIREMENT" &&
-      focus.requestPattern?.test(request),
-  ).filter((focus) => focus.id !== "location" || explicitMarkets.length < 2);
-  if (explicitMarkets.length >= 2) slots.push(...explicitMarkets);
-  if (!slots.some((slot) => slot.id === "sources")) slots.push(SOURCES_SLOT);
-  return slots;
+      focus.requestPattern?.test(request) &&
+      !(
+        hasMarketSpecificRequirements &&
+        (focus.id === "pricing" ||
+          focus.id === "availability" ||
+          focus.id === "location")
+      ),
+  );
+  if (hasMarketSpecificRequirements) {
+    for (const market of explicitMarkets) {
+      if (pricingRequested) {
+        slots.push(
+          MARKET_DETAIL_SLOTS.find(
+            (slot) => slot.id === `pricing:${market.key}`,
+          )!,
+        );
+      }
+      if (availabilityRequested) {
+        slots.push(
+          MARKET_DETAIL_SLOTS.find(
+            (slot) => slot.id === `availability:${market.key}`,
+          )!,
+        );
+      }
+    }
+  } else if (locationRequested) {
+    slots.push(
+      ...MARKET_SLOTS.filter((slot) =>
+        slot.market && explicitMarkets.some((market) => market.key === slot.market!.key),
+      ),
+    );
+  }
+  if (!hasMarketSpecificRequirements && explicitMarkets.length === 0) {
+    slots.push(
+      ...MARKET_SLOTS.filter((slot) =>
+        slot.requestPattern?.test(request),
+      ),
+    );
+  }
+  const deduped = slots.filter(
+    (slot, index, all) => all.findIndex((candidate) => candidate.id === slot.id) === index,
+  );
+  if (!deduped.some((slot) => slot.id === "sources")) deduped.push(SOURCES_SLOT);
+  return deduped;
 };
 
 const usefulFetchedResult = (step: ModelDecisionContext["stepResults"][number]) =>
@@ -591,11 +695,18 @@ const buildResearchState = (
   const visitedUrls = uniqueFetchedUrls(context.stepResults);
   const slots = requestedResearchSlots(context.originalRequest).map((slot) => {
     const relevantSearches = searches.filter((step) => {
-      const text = [searchQuery(step), ...webSearchResults(step).map(resultText)].join(" ");
-      return slot.id === "sources" || slot.evidencePattern.test(text);
+      const text = [searchQuery(step), ...webSearchResults(step).map(resultText)].join(
+        " ",
+      );
+      return slot.id === "sources" || slotMatchesEvidence(slot, text);
     });
-    const relevantFetches = fetches.filter((step) =>
-      slot.id === "sources" || slot.evidencePattern.test(resultText(step.result)),
+    const relevantFetches = fetches.filter(
+      (step) =>
+        slot.id === "sources" ||
+        slotMatchesEvidence(
+          slot,
+          evidenceTextForStep(step, context.stepResults, slot.market),
+        ),
     );
     const confirmed =
       slot.id === "sources"
@@ -603,7 +714,11 @@ const buildResearchState = (
         : relevantFetches.some(
             (step) =>
               usefulFetchedResult(step) &&
-              slot.evidencePattern.test(fetchedText(step.result)),
+              slot.evidencePattern.test(fetchedText(step.result)) &&
+              (!slot.market ||
+                slot.market.evidencePattern.test(
+                  evidenceTextForStep(step, context.stepResults, slot.market),
+                )),
           );
     const partial =
       !confirmed &&
@@ -690,7 +805,10 @@ const selectResearchSlot = (
       slot.attempts < MAX_RESEARCH_SLOT_ATTEMPTS,
   );
 
-const researchSubjectTerms = (request: string): string[] => {
+const researchSubjectTerms = (
+  request: string,
+  market?: MarketDefinition,
+): string[] => {
   const tokens = request
     .replace(/[^\p{L}\p{N}+#.-]+/gu, " ")
     .split(/\s+/)
@@ -701,6 +819,17 @@ const researchSubjectTerms = (request: string): string[] => {
     .filter((token) => {
       const key = token.toLocaleLowerCase("pl-PL");
       if (RESEARCH_QUERY_STOP_WORDS.has(key) || seen.has(key)) return false;
+      if (market) {
+        const tokenMarkets = MARKET_DEFINITIONS.filter((candidate) =>
+          candidate.requestPattern.test(token),
+        );
+        if (
+          tokenMarkets.length > 0 &&
+          !tokenMarkets.some((candidate) => candidate.key === market.key)
+        ) {
+          return false;
+        }
+      }
       seen.add(key);
       return true;
     })
@@ -711,7 +840,7 @@ const followUpResearchQuery = (
   context: ModelDecisionContext,
   slot: ResearchSlotState,
 ): string | undefined => {
-  const definition = [...RESEARCH_FOCUSES, ...MARKET_SLOTS, SOURCES_SLOT].find(
+  const definition = allResearchDefinitions().find(
     (candidate) => candidate.id === slot.id,
   );
   if (!definition) return undefined;
@@ -719,7 +848,7 @@ const followUpResearchQuery = (
   const variants = ["official", "independent", "guide"];
   for (const variant of variants) {
     const rawQuery = [
-      ...researchSubjectTerms(context.originalRequest),
+      ...researchSubjectTerms(context.originalRequest, definition.market),
       ...definition.queryTerms,
       variant,
     ].join(" ");
@@ -747,7 +876,7 @@ const nextUnfetchedWebSource = (
   if (!latestSearch) return undefined;
   const fetched = uniqueFetchedUrls(context.stepResults);
   const fetchedDomains = new Set([...fetched].map(urlDomain).filter(Boolean));
-  const definition = [...RESEARCH_FOCUSES, ...MARKET_SLOTS, SOURCES_SLOT].find(
+  const definition = allResearchDefinitions().find(
     (candidate) => candidate.id === slot.id,
   );
   const candidates = webSearchResults(latestSearch)
@@ -755,7 +884,13 @@ const nextUnfetchedWebSource = (
       url: typeof result.url === "string" ? result.url : "",
       matches:
         slot.id === "sources" ||
-        Boolean(definition?.evidencePattern.test(resultText(result))),
+        Boolean(
+          definition &&
+            slotMatchesEvidence(
+              definition,
+              `${searchQuery(latestSearch)} ${resultText(result)}`,
+            ),
+        ),
     }))
     .filter((candidate) => candidate.url.startsWith("http") && !fetched.has(candidate.url))
     .sort((left, right) => {

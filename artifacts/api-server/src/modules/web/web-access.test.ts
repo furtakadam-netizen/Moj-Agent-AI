@@ -323,6 +323,74 @@ test("research slots keep recommendation as a derived output", () => {
   assert.equal(state.slots.some((slot) => slot.id === "recommendation"), false);
 });
 
+test("research state keeps price and availability evidence separate by market", () => {
+  const originalRequest =
+    "Znajdź aktualne ceny i dostępność telefonu w Holandii i Polsce oraz podaj źródła.";
+  const url = "https://shop.nl/samsung-galaxy";
+  const state = evaluateResearchState({
+    originalRequest,
+    plan: [],
+    memory,
+    stepResults: [
+      {
+        sequence: 1,
+        toolName: "web.search",
+        input: { query: "Samsung phone price availability Netherlands" },
+        result: {
+          query: "Samsung phone price availability Netherlands",
+          results: [
+            {
+              title: "Samsung Galaxy",
+              snippet: "Samsung phone offer in the Netherlands",
+              url,
+            },
+          ],
+        },
+      },
+      {
+        sequence: 2,
+        toolName: "web.fetch",
+        input: { url },
+        result: {
+          url,
+          title: "Samsung Galaxy",
+          text: "Samsung Galaxy is available in stock for 899 EUR.",
+        },
+      },
+    ],
+  });
+
+  assert.deepEqual(
+    state.slots.map((slot) => slot.id),
+    [
+      "pricing:poland",
+      "availability:poland",
+      "pricing:netherlands",
+      "availability:netherlands",
+      "sources",
+    ],
+  );
+  assert.equal(
+    state.slots.find((slot) => slot.id === "pricing:netherlands")?.status,
+    "CONFIRMED",
+  );
+  assert.equal(
+    state.slots.find((slot) => slot.id === "availability:netherlands")?.status,
+    "CONFIRMED",
+  );
+  assert.equal(
+    state.slots.find((slot) => slot.id === "pricing:poland")?.status,
+    "MISSING",
+  );
+  assert.equal(
+    state.slots.find((slot) => slot.id === "availability:poland")?.status,
+    "MISSING",
+  );
+  assert.equal(state.slots.some((slot) => slot.id === "location"), false);
+  assert.equal(state.slots.some((slot) => slot.id === "pricing"), false);
+  assert.equal(state.slots.some((slot) => slot.id === "availability"), false);
+});
+
 test("real Samsung research compacts the request and avoids access pages", async () => {
   const truncatedQuery =
     "Znajdź dla siebie najlepszy telefon Samsung dostępny obecnie w Europie, który będzie Twoim docelowym urządzeniem jako lokalnego agenta AI.\n\nTo ma być telefon dla Ciebie — wybieraj go pod kątem możl...";
