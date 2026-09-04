@@ -20,6 +20,12 @@ const ACTION_POLICIES: Readonly<Record<string, PolicyDecision>> = {
   "web.fetch": "allow",
   "local.echo": "allow",
   "local.system_info": "allow",
+  "local.files.list": "allow",
+  "local.files.read": "allow",
+  "local.files.write": "approval",
+  "local.clipboard.read": "allow",
+  "local.clipboard.write": "approval",
+  "local.notification": "allow",
   "plan.synthesis": "allow",
   "plan.decision": "allow",
   "plan.human.review": "allow",
@@ -48,4 +54,19 @@ export function isValidPolicyGrant(
   actionName: string,
 ): boolean {
   return policyGrants.has(grant) && grant.actionName === actionName;
+}
+
+export function grantActionAfterHumanApproval(
+  actionName: string,
+  decision: string,
+): PolicyGrant | null {
+  if (
+    !["APPROVE", "APPROVE_ONCE", "APPROVE_FOR_TASK"].includes(decision) ||
+    ACTION_POLICIES[actionName] !== "approval"
+  ) {
+    return null;
+  }
+  const grant: PolicyGrant = Object.freeze({ actionName });
+  policyGrants.add(grant);
+  return grant;
 }

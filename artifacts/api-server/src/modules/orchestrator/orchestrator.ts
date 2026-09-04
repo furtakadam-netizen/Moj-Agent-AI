@@ -29,7 +29,10 @@ import {
   executeLocalAction,
   executeRegisteredToolAction,
 } from "../actions/action-gateway";
-import { evaluateActionPolicy } from "../policy/policy-engine";
+import {
+  evaluateActionPolicy,
+  grantActionAfterHumanApproval,
+} from "../policy/policy-engine";
 import {
   createPlanDraft,
   resolvePlanInput,
@@ -527,7 +530,7 @@ export async function runTaskPlan(
           generated,
           decisionRun.actionId,
         );
-        if (tool.name === "local.echo" || tool.name === "local.system_info") {
+        if (tool.name.startsWith("local.")) {
           const localInput = asObject(parsedInput.data);
           if (!localInput || typeof localInput.deviceId !== "string") {
             throw new TaskStateConflictError("Local action is missing deviceId");
@@ -535,9 +538,55 @@ export async function runTaskPlan(
           const deviceId = localInput.deviceId;
           const { deviceId: _deviceId, ...actionInput } = localInput;
           const localPolicy = evaluateActionPolicy(tool.policyAction);
-          if (localPolicy.decision !== "allow") throw new PolicyBypassError();
+          if (localPolicy.decision === "deny") throw new PolicyBypassError();
+          if (localPolicy.decision === "approval") {
+            const humanPolicy = evaluateActionPolicy("plan.human.review");
+            if (humanPolicy.decision !== "allow") throw new PolicyBypassError();
+            const humanActionKey = `plan:${plan.id}:human:${next.id}:${decisionSequence}`;
+            try {
+              await executeHumanReviewAction({
+                policyGrant: humanPolicy.grant,
+                idempotencyKey: humanActionKey,
+                request: `Zezwól na wykonanie ${tool.name} na urządzeniu lokalnym.`,
+                reason: `Ta capability ma skutki uboczne i wymaga jawnej zgody przed wykonaniem.`,
+              });
+            } catch (error) {
+              if (!(error instanceof CorrectionRequiredError)) throw error;
+              const humanActionId = await currentActionId(humanActionKey);
+              if (!humanActionId) {
+                throw new TaskStateConflictError(
+                  "Local approval action was not persisted",
+                );
+              }
+              await updateStep(next.id, {
+                stepType: PLAN_STEP_TYPE.LOCAL_ACTION,
+                status: PLAN_STEP_STATUS.WAITING_HUMAN,
+                input: { kind: "literal", value: parsedInput.data },
+                error: `Wymagana zgoda na ${tool.name}`,
+                actionId: humanActionId,
+                startedAt: next.startedAt ?? new Date(),
+              });
+              await updatePlan(plan.id, {
+                status: PLAN_STATUS.WAITING_HUMAN,
+                failureInfo: {
+                  kind: "HUMAN_APPROVAL",
+                  stepId: next.id,
+                  actionId: humanActionId,
+                  capability: tool.name,
+                  deviceId,
+                  message: `Wymagana zgoda na ${tool.name}`,
+                },
+              });
+              return getTaskSnapshot(plan.id);
+            }
+          }
+          const approvedGrant =
+            localPolicy.decision === "allow"
+              ? localPolicy.grant
+              : grantActionAfterHumanApproval(tool.policyAction, "APPROVE");
+          if (!approvedGrant) throw new PolicyBypassError();
           const queued = await executeLocalAction({
-            policyGrant: localPolicy.grant,
+            policyGrant: approvedGrant,
             idempotencyKey: `plan:${plan.id}:step:${next.id}`,
             planId: plan.id,
             stepId: next.id,
@@ -899,5 +948,62 @@ export async function decideTask(input: {
     }
     return getTaskSnapshot(input.planId);
   }
+
+  if (
+    waitingStep.toolName?.startsWith("local.") &&
+    (input.decision === "APPROVE" ||
+      input.decision === "APPROVE_ONCE" ||
+      input.decision === "APPROVE_FOR_TASK")
+  ) {
+    const tool = getRegisteredTool(waitingStep.toolName);
+    const storedInput = asObject(waitingStep.input)?.value;
+    const parsedInput = tool?.inputSchema.safeParse(storedInput);
+    const localInput = parsedInput?.success ? asObject(parsedInput.data) : null;
+    if (!tool || !localInput || typeof localInput.deviceId !== "string") {
+      throw new TaskStateConflictError("Approved local action input is invalid");
+    }
+    const policyGrant = grantActionAfterHumanApproval(
+      tool.policyAction,
+      input.decision,
+    );
+    if (!policyGrant) throw new PolicyBypassError();
+    const deviceId = localInput.deviceId;
+    const { deviceId: _deviceId, ...actionInput } = localInput;
+    const queued = await executeLocalAction({
+      policyGrant,
+      idempotencyKey: `plan:${plan.id}:step:${waitingStep.id}`,
+      planId: plan.id,
+      stepId: waitingStep.id,
+      deviceId,
+      capability: tool.name,
+      actionInput,
+    });
+    await updateStep(waitingStep.id, {
+      stepType: PLAN_STEP_TYPE.LOCAL_ACTION,
+      status: PLAN_STEP_STATUS.WAITING_LOCAL,
+      result: {
+        kind: "local_action_queued",
+        actionId: queued.action.actionId,
+        deviceId,
+        capability: tool.name,
+        status: queued.action.status,
+      },
+      error: null,
+      actionId: null,
+      startedAt: waitingStep.startedAt ?? new Date(),
+    });
+    await updatePlan(plan.id, {
+      status: PLAN_STATUS.WAITING_LOCAL,
+      failureInfo: {
+        kind: "LOCAL_ACTION",
+        actionId: queued.action.actionId,
+        deviceId,
+        capability: tool.name,
+        status: queued.action.status,
+      },
+    });
+    return getTaskSnapshot(plan.id);
+  }
+
   return runTaskPlan(plan.id, input.decision);
 }

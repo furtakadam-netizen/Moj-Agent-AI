@@ -1,4 +1,7 @@
-import os from "node:os";
+import {
+  executeLocalCapability,
+  getSupportedLocalCapabilities,
+} from "./capability-handlers";
 
 const baseUrl = (process.env.LOCAL_AGENT_BASE_URL ?? "http://127.0.0.1:8080/api").replace(/\/$/, "");
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -19,6 +22,7 @@ async function request(path: string, init: RequestInit = {}) {
 }
 
 async function main() {
+  const capabilities = await getSupportedLocalCapabilities();
   let deviceId = process.env.LOCAL_AGENT_DEVICE_ID;
   let token = process.env.LOCAL_AGENT_TOKEN;
   if (!deviceId || !token) {
@@ -27,7 +31,7 @@ async function main() {
       body: JSON.stringify({
         name: process.env.LOCAL_AGENT_NAME ?? "Mój Agent — klient referencyjny",
         platform: `${process.platform}/${process.arch}`,
-        capabilities: ["local.echo", "local.system_info"],
+        capabilities,
       }),
     });
     const device = registered.device as { deviceId: string };
@@ -41,11 +45,14 @@ async function main() {
     headers: authorization,
     body: JSON.stringify({
       platform: `${process.platform}/${process.arch}`,
-      capabilities: ["local.echo", "local.system_info"],
+      capabilities,
     }),
   });
 
-  for (let attempt = 0; attempt < 24; attempt += 1) {
+  let completedActions = 0;
+  let idlePolls = 0;
+  const maxIdlePolls = Number(process.env.LOCAL_AGENT_IDLE_POLLS ?? 24);
+  while (idlePolls < maxIdlePolls) {
     const next = await request(`/agent/devices/${deviceId}/actions/next`, {
       headers: authorization,
     });
@@ -58,24 +65,23 @@ async function main() {
         }
       | null;
     if (!action) {
+      idlePolls += 1;
       await sleep(250);
       continue;
     }
+    idlePolls = 0;
 
     let result: unknown;
     let status: "COMPLETED" | "FAILED" = "COMPLETED";
     let error: string | undefined;
-    if (action.capability === "local.echo") {
-      result = { value: action.input.value };
-    } else if (action.capability === "local.system_info") {
-      result = {
-        platform: process.platform,
-        architecture: process.arch,
-        hostname: os.hostname(),
-      };
-    } else {
+    try {
+      result = await executeLocalCapability(action.capability, action.input);
+    } catch (capabilityError) {
       status = "FAILED";
-      error = `Unsupported capability: ${action.capability}`;
+      error =
+        capabilityError instanceof Error
+          ? capabilityError.message
+          : `Capability failed: ${action.capability}`;
     }
 
     await request(`/agent/devices/${deviceId}/actions/${action.actionId}/result`, {
@@ -89,9 +95,12 @@ async function main() {
       }),
     });
     console.log(`completed action ${action.actionId} (${action.capability})`);
-    return;
+    completedActions += 1;
   }
-  throw new Error("No local action arrived before polling timeout");
+  if (completedActions === 0) {
+    throw new Error("No local action arrived before polling timeout");
+  }
+  console.log(`completed ${completedActions} local action(s)`);
 }
 
 main().catch((error) => {

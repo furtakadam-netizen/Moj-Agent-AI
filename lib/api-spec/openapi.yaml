@@ -333,7 +333,7 @@ components:
         capabilities:
           type: array
           items:
-            type: string
+            $ref: "#/components/schemas/LocalCapability"
         tools:
           type: array
           items:
@@ -662,7 +662,7 @@ components:
         capabilities:
           type: array
           items:
-            type: string
+            $ref: "#/components/schemas/LocalCapability"
         ownerScope:
           type: string
           enum: [anonymous]
@@ -710,7 +710,18 @@ components:
         capabilities:
           type: array
           items:
-            type: string
+            $ref: "#/components/schemas/LocalCapability"
+    LocalCapability:
+      type: string
+      enum:
+        - local.echo
+        - local.system_info
+        - local.files.list
+        - local.files.read
+        - local.files.write
+        - local.clipboard.read
+        - local.clipboard.write
+        - local.notification
     LocalActionClaim:
       type: object
       properties:
@@ -721,7 +732,7 @@ components:
         stepId:
           type: string
         capability:
-          type: string
+          $ref: "#/components/schemas/LocalCapability"
         input:
           type: object
           additionalProperties: true

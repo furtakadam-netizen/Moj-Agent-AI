@@ -44,6 +44,8 @@ function MessageBubble({ item, onShowTools, onHumanDecision, decisionPending }: 
   const isUser = item.role === 'user';
   const task = item.task;
   const taskStatus = task?.status;
+  const localApprovalWaiting = task?.status === 'WAITING_HUMAN' &&
+    (task.failureInfo as { kind?: string } | null)?.kind === 'HUMAN_APPROVAL';
   return (
     <article className={`animate-rise flex gap-3 ${isUser ? 'flex-row-reverse' : ''}`} data-testid={`message-${item.id}`}>
       <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${isUser ? 'bg-accent text-accent-foreground' : 'bg-primary/10 text-primary'}`}>
@@ -72,7 +74,7 @@ function MessageBubble({ item, onShowTools, onHumanDecision, decisionPending }: 
               <span className="rounded-full bg-primary/10 px-2 py-1 font-mono-app text-[9px] text-primary">{task.decision.decision}</span>
             </div>
             <p className="mt-2 text-xs leading-5 text-muted-foreground">{task.decision.response ?? task.decision.request ?? task.decision.reason}</p>
-            {task.decision.decision === 'human_required' && task.status === 'WAITING_HUMAN' && !task.steps.some((step) => step.toolName === 'human.action' && step.status === 'WAITING_HUMAN') && <div className="mt-3 flex flex-wrap gap-2">
+             {(localApprovalWaiting || (task.decision.decision === 'human_required' && task.status === 'WAITING_HUMAN' && !task.steps.some((step) => step.toolName === 'human.action' && step.status === 'WAITING_HUMAN'))) && <div className="mt-3 flex flex-wrap gap-2">
               <button type="button" disabled={decisionPending} onClick={() => onHumanDecision(task.planId, 'APPROVE')} className="rounded-lg bg-primary px-3 py-2 text-[10px] font-bold uppercase tracking-[0.08em] text-primary-foreground disabled:opacity-50" data-testid={`button-approve-${item.id}`}>Zatwierdź</button>
               <button type="button" disabled={decisionPending} onClick={() => onHumanDecision(task.planId, 'REJECT')} className="rounded-lg border border-destructive/25 px-3 py-2 text-[10px] font-bold uppercase tracking-[0.08em] text-destructive disabled:opacity-50" data-testid={`button-reject-${item.id}`}>Odrzuć</button>
             </div>}

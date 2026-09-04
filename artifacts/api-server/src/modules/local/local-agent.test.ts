@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { after, test } from "node:test";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import express from "express";
 import { agentPlans, db, localActions, localDevices } from "@workspace/db";
 import { eq } from "drizzle-orm";
 import { setModelDecisionProviderForTests } from "../ai/provider";
-import { createTaskPlan, getTaskSnapshot } from "../orchestrator/orchestrator";
+import { createTaskPlan, decideTask, getTaskSnapshot } from "../orchestrator/orchestrator";
 import { registerLocalDevice } from "./local-gateway";
 import localRouter from "../../routes/local";
 
@@ -123,4 +126,159 @@ test("real local client registers, claims, executes, and resumes the same plan",
   assert.equal(typeof localStep?.result, "object");
   assert.equal((localStep?.result as { result?: { platform?: string } }).result?.platform, process.platform);
   assert.ok(firstPort > 0);
+});
+
+test("real local client lists, reads, and writes bounded-root files with approval", async () => {
+  delete process.env.OPENAI_API_KEY;
+  delete process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+  assert.ok(clientPath, "REFERENCE_CLIENT_PATH must be provided by the test runner");
+  const root = await mkdtemp(path.join(tmpdir(), "moj-agent-local-"));
+  const sourcePath = path.join(root, "source.txt");
+  const writtenPath = path.join(root, "approved.txt");
+  await writeFile(sourcePath, "read from the controlled root\n", "utf8");
+
+  const registered = await registerLocalDevice({
+    name: "File capability test client",
+    platform: "test",
+    capabilities: [
+      "local.files.list",
+      "local.files.read",
+      "local.files.write",
+    ],
+    ownerScope: "anonymous",
+  });
+  cleanupDeviceIds.push(registered.device.deviceId);
+
+  setModelDecisionProviderForTests((context) => {
+    const hasList = context.stepResults.some((step) => step.toolName === "local.files.list");
+    const hasSourceRead = context.stepResults.some(
+      (step) =>
+        step.toolName === "local.files.read" &&
+        JSON.stringify(step.result).includes("source.txt"),
+    );
+    const hasWrite = context.stepResults.some((step) => step.toolName === "local.files.write");
+    const hasApprovedRead = context.stepResults.some(
+      (step) =>
+        step.toolName === "local.files.read" &&
+        JSON.stringify(step.result).includes("written by local agent"),
+    );
+    if (!hasList) {
+      return {
+        decision: "tool_call",
+        tool: "local.files.list",
+        input: { deviceId: registered.device.deviceId, path: "." },
+        reason: "Najpierw sprawdzę kontrolowany katalog roboczy.",
+        next: "continue",
+      };
+    }
+    if (!hasSourceRead) {
+      return {
+        decision: "tool_call",
+        tool: "local.files.read",
+        input: { deviceId: registered.device.deviceId, path: "source.txt" },
+        reason: "Odczytam plik testowy z katalogu roboczego.",
+        next: "continue",
+      };
+    }
+    if (!hasWrite) {
+      return {
+        decision: "tool_call",
+        tool: "local.files.write",
+        input: {
+          deviceId: registered.device.deviceId,
+          path: "approved.txt",
+          content: "written by local agent",
+          mode: "create",
+        },
+        reason: "Zapis wymaga jawnej zgody człowieka.",
+        next: "continue",
+      };
+    }
+    if (!hasApprovedRead) {
+      return {
+        decision: "tool_call",
+        tool: "local.files.read",
+        input: { deviceId: registered.device.deviceId, path: "approved.txt" },
+        reason: "Potwierdzę zawartość zapisanego pliku.",
+        next: "continue",
+      };
+    }
+    return {
+      decision: "final",
+      response: "Plik został bezpiecznie odczytany i zapisany po zgodzie.",
+      reason: "Praktyczny przepływ plikowy zakończony.",
+      next: "stop",
+    };
+  });
+
+  const task = await createTaskPlan({
+    message: "Wylistuj, odczytaj i zapisz plik w katalogu agenta.",
+    memory: { recentMessages: [], relevantNotes: [], preferences: [], projects: [] },
+    idempotencyKey: `local-files-${randomUUID()}`,
+  });
+  cleanupPlanIds.push(task.planId);
+  assert.equal(task.status, "WAITING_LOCAL", JSON.stringify(task));
+
+  const server = testApp.listen(0);
+  const port = await listen(server);
+  const child = spawn(process.execPath, [clientPath], {
+    env: {
+      ...process.env,
+      AGENT_LOCAL_ROOT: root,
+      LOCAL_AGENT_BASE_URL: `http://127.0.0.1:${port}/api`,
+      LOCAL_AGENT_DEVICE_ID: registered.device.deviceId,
+      LOCAL_AGENT_TOKEN: registered.token,
+      LOCAL_AGENT_IDLE_POLLS: "80",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let stdout = "";
+  let stderr = "";
+  child.stdout.on("data", (chunk) => {
+    stdout += String(chunk);
+  });
+  child.stderr.on("data", (chunk) => {
+    stderr += String(chunk);
+  });
+
+  const waitForStatus = async (status: string) => {
+    for (let attempt = 0; attempt < 80; attempt += 1) {
+      const snapshot = await getTaskSnapshot(task.planId);
+      if (snapshot.status === status) return snapshot;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error(`Task did not reach ${status}`);
+  };
+
+  try {
+    const waitingApproval = await waitForStatus("WAITING_HUMAN");
+    assert.equal(
+      waitingApproval.failureInfo &&
+        (waitingApproval.failureInfo as { kind?: string }).kind,
+      "HUMAN_APPROVAL",
+      JSON.stringify(waitingApproval),
+    );
+    const approved = await decideTask({
+      planId: task.planId,
+      decision: "APPROVE_ONCE",
+      idempotencyKey: `local-files-approval-${randomUUID()}`,
+      ttlMs: 60_000,
+    });
+    assert.equal(approved.status, "WAITING_LOCAL", JSON.stringify(approved));
+
+    const exitCode = await new Promise<number>((resolve) =>
+      child.once("exit", (code) => resolve(code ?? 1)),
+    );
+    assert.equal(exitCode, 0, `${stdout}\n${stderr}`);
+    assert.match(stdout, /local\.files\.list/);
+    assert.match(stdout, /local\.files\.read/);
+    assert.match(stdout, /local\.files\.write/);
+    assert.equal(await readFile(writtenPath, "utf8"), "written by local agent");
+    const completed = await getTaskSnapshot(task.planId);
+    assert.equal(completed.status, "COMPLETED", JSON.stringify(completed));
+  } finally {
+    if (!child.killed && child.exitCode === null) child.kill();
+    await close(server);
+    await rm(root, { recursive: true, force: true });
+  }
 });

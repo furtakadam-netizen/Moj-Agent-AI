@@ -13,22 +13,14 @@ import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from
 import { z } from "zod";
 import { canonicalDigest, canonicalJson } from "../../lib/canonical-json";
 import { isValidPolicyGrant, type PolicyGrant } from "../policy/policy-engine";
+import { LOCAL_CAPABILITIES, type LocalCapability } from "./capabilities";
 
 const OWNER_SCOPE = "anonymous";
 const LOCAL_LEASE_MS = 5 * 60_000;
 const MAX_DEVICE_NAME = 120;
 
-export const LOCAL_CAPABILITIES = ["local.echo", "local.system_info"] as const;
-export type LocalCapability = (typeof LOCAL_CAPABILITIES)[number];
-
-export const LocalEchoInput = z.object({
-  deviceId: z.string().uuid(),
-  value: z.unknown(),
-});
-
-export const LocalSystemInfoInput = z.object({
-  deviceId: z.string().uuid(),
-});
+export { LOCAL_CAPABILITIES };
+export type { LocalCapability };
 
 export const RegisterLocalDeviceBody = z.object({
   name: z.string().trim().min(1).max(MAX_DEVICE_NAME),

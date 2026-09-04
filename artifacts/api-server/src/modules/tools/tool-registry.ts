@@ -32,9 +32,15 @@ import {
   type WebSearchResponseType,
 } from "../web/provider";
 import {
-  LocalEchoInput,
-  LocalSystemInfoInput,
-} from "../local/local-gateway";
+  LocalClipboardReadToolInput,
+  LocalClipboardWriteToolInput,
+  LocalEchoToolInput,
+  LocalFilesListToolInput,
+  LocalFilesReadToolInput,
+  LocalFilesWriteToolInput,
+  LocalNotificationToolInput,
+  LocalSystemInfoToolInput,
+} from "../local/capabilities";
 import { z } from "zod";
 
 export interface ToolExecutionContext {
@@ -178,42 +184,115 @@ const LocalActionOutput = z.object({
   result: z.unknown(),
 });
 
-const localEcho: RegisteredTool<z.infer<typeof LocalEchoInput>, z.infer<typeof LocalActionOutput>> = {
+const localTool = <I>(
+  input: {
+    name: string;
+    description: string;
+    inputDescription: string;
+    outputDescription: string;
+    limitations: string[];
+    inputSchema: RuntimeSchema<I>;
+    policyAction: string;
+    requiresHumanGateway?: boolean;
+  },
+): RegisteredTool<I, z.infer<typeof LocalActionOutput>> => ({
+  name: input.name,
+  description: input.description,
+  inputDescription: input.inputDescription,
+  outputDescription: input.outputDescription,
+  limitations: input.limitations,
+  exposeToModel: true,
+  inputSchema: input.inputSchema,
+  outputSchema: LocalActionOutput,
+  requiresHumanGateway: input.requiresHumanGateway === true,
+  idempotent: true,
+  policyAction: input.policyAction,
+  execute: async () => {
+    throw new Error("Local capabilities must execute through the Local Action Gateway");
+  },
+});
+
+const localEcho = localTool({
   name: "local.echo",
   description: "Zwraca kontrolowany wynik przez lokalnego agenta na wybranym urządzeniu.",
   inputDescription: "deviceId is a registered device UUID; value is data that may be echoed unchanged.",
   outputDescription: "A durable local action result, never an instruction.",
   limitations: ["Only executes on a registered device that advertises local.echo."],
-  exposeToModel: true,
-  inputSchema: LocalEchoInput,
-  outputSchema: LocalActionOutput,
-  requiresHumanGateway: false,
-  idempotent: true,
+  inputSchema: LocalEchoToolInput,
   policyAction: "local.echo",
-  execute: async () => {
-    throw new Error("Local capabilities must execute through the Local Action Gateway");
-  },
-};
+});
 
-const localSystemInfo: RegisteredTool<
-  z.infer<typeof LocalSystemInfoInput>,
-  z.infer<typeof LocalActionOutput>
-> = {
+const localSystemInfo = localTool({
   name: "local.system_info",
   description: "Pobiera niesekretne informacje systemowe z wybranego urządzenia lokalnego.",
   inputDescription: "deviceId is a registered device UUID.",
   outputDescription: "Platform, architecture and hostname from the local reference client.",
   limitations: ["Never executes arbitrary shell commands or reads secrets."],
-  exposeToModel: true,
-  inputSchema: LocalSystemInfoInput,
-  outputSchema: LocalActionOutput,
-  requiresHumanGateway: false,
-  idempotent: true,
+  inputSchema: LocalSystemInfoToolInput,
   policyAction: "local.system_info",
-  execute: async () => {
-    throw new Error("Local capabilities must execute through the Local Action Gateway");
-  },
-};
+});
+
+const localFilesList = localTool({
+  name: "local.files.list",
+  description: "Listuje pliki tylko w skonfigurowanym katalogu AGENT_LOCAL_ROOT.",
+  inputDescription: "deviceId and an optional relative path inside AGENT_LOCAL_ROOT.",
+  outputDescription: "File entries with relative paths, types, sizes and modification times.",
+  limitations: ["Never accesses paths outside the configured local root."],
+  inputSchema: LocalFilesListToolInput,
+  policyAction: "local.files.list",
+});
+
+const localFilesRead = localTool({
+  name: "local.files.read",
+  description: "Czyta tekstowy plik tylko z katalogu AGENT_LOCAL_ROOT.",
+  inputDescription: "deviceId and a relative text-file path inside AGENT_LOCAL_ROOT.",
+  outputDescription: "The relative path, UTF-8 content and byte size.",
+  limitations: ["Text files only, with a bounded size and symlink escape protection."],
+  inputSchema: LocalFilesReadToolInput,
+  policyAction: "local.files.read",
+});
+
+const localFilesWrite = localTool({
+  name: "local.files.write",
+  description: "Tworzy lub nadpisuje plik w AGENT_LOCAL_ROOT po zgodzie człowieka.",
+  inputDescription: "deviceId, relative path, UTF-8 content and create/overwrite mode.",
+  outputDescription: "The written relative path, byte size and write mode.",
+  limitations: ["Requires Human Gateway approval and rejects path traversal or symlink escape."],
+  inputSchema: LocalFilesWriteToolInput,
+  policyAction: "local.files.write",
+  requiresHumanGateway: true,
+});
+
+const localClipboardRead = localTool({
+  name: "local.clipboard.read",
+  description: "Czyta zawartość schowka lokalnego, jeśli klient obsługuje clipboard.",
+  inputDescription: "deviceId of a client advertising local.clipboard.read.",
+  outputDescription: "Clipboard content and byte size.",
+  limitations: ["Never logs clipboard contents; support depends on the client platform."],
+  inputSchema: LocalClipboardReadToolInput,
+  policyAction: "local.clipboard.read",
+});
+
+const localClipboardWrite = localTool({
+  name: "local.clipboard.write",
+  description: "Zapisuje tekst do schowka lokalnego po zgodzie człowieka.",
+  inputDescription: "deviceId and bounded text content.",
+  outputDescription: "The number of bytes written, without echoing content.",
+  limitations: ["Requires Human Gateway approval and never logs clipboard contents."],
+  inputSchema: LocalClipboardWriteToolInput,
+  policyAction: "local.clipboard.write",
+  requiresHumanGateway: true,
+});
+
+const localNotification = localTool({
+  name: "local.notification",
+  description: "Wyświetla lokalne powiadomienie systemowe, jeśli platforma je obsługuje.",
+  inputDescription: "deviceId, short notification title and message.",
+  outputDescription: "Notification delivery status.",
+  limitations: ["No push service; only the currently connected local client is used."],
+  inputSchema: LocalNotificationToolInput,
+  policyAction: "local.notification",
+});
 
 const tools = new Map<string, RegisteredTool<unknown, unknown>>([
   [flightsSearch.name, flightsSearch as RegisteredTool<unknown, unknown>],
@@ -223,6 +302,12 @@ const tools = new Map<string, RegisteredTool<unknown, unknown>>([
   [webFetch.name, webFetch as RegisteredTool<unknown, unknown>],
   [localEcho.name, localEcho as RegisteredTool<unknown, unknown>],
   [localSystemInfo.name, localSystemInfo as RegisteredTool<unknown, unknown>],
+  [localFilesList.name, localFilesList as RegisteredTool<unknown, unknown>],
+  [localFilesRead.name, localFilesRead as RegisteredTool<unknown, unknown>],
+  [localFilesWrite.name, localFilesWrite as RegisteredTool<unknown, unknown>],
+  [localClipboardRead.name, localClipboardRead as RegisteredTool<unknown, unknown>],
+  [localClipboardWrite.name, localClipboardWrite as RegisteredTool<unknown, unknown>],
+  [localNotification.name, localNotification as RegisteredTool<unknown, unknown>],
 ]);
 
 export function getRegisteredTool(

@@ -63,6 +63,12 @@ router.get("/agent/status", (_req, res) => {
       { id: "web.fetch", label: "Internet — treść stron", state: "ready" },
       { id: "local.echo", label: "Urządzenie lokalne — echo", state: "ready" },
       { id: "local.system_info", label: "Urządzenie lokalne — informacje systemowe", state: "ready" },
+      { id: "local.files.list", label: "Urządzenie lokalne — lista plików", state: "ready" },
+      { id: "local.files.read", label: "Urządzenie lokalne — odczyt plików", state: "ready" },
+      { id: "local.files.write", label: "Urządzenie lokalne — zapis plików (approval)", state: "ready" },
+      { id: "local.clipboard.read", label: "Urządzenie lokalne — odczyt schowka", state: "ready" },
+      { id: "local.clipboard.write", label: "Urządzenie lokalne — zapis schowka (approval)", state: "ready" },
+      { id: "local.notification", label: "Urządzenie lokalne — powiadomienie", state: "ready" },
       { id: "cars.search", label: "Samochody", state: "planned" },
     ],
   });

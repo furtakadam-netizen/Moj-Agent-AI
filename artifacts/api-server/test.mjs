@@ -8,7 +8,7 @@ const cacheDirectory = fileURLToPath(new URL("./node_modules/.cache", import.met
 const output = `${cacheDirectory}/moj-agent-ai-runner.test.cjs`;
 const orchestratorOutput = `${cacheDirectory}/moj-agent-ai-orchestrator.test.cjs`;
 const webAccessOutput = `${cacheDirectory}/moj-agent-ai-web-access.test.cjs`;
-const localAgentOutput = `${cacheDirectory}/moj-agent-ai-reference-client.cjs`;
+const localAgentOutput = `${cacheDirectory}/moj-agent-ai-reference-client.mjs`;
 const localAgentTestOutput = `${cacheDirectory}/moj-agent-ai-local-agent.test.cjs`;
 const restartHelperOutput = `${cacheDirectory}/restart-helper.cjs`;
 mkdirSync(cacheDirectory, { recursive: true });
@@ -48,7 +48,8 @@ await build({
   outfile: localAgentOutput,
   bundle: true,
   platform: "node",
-  format: "cjs",
+  format: "esm",
+  packages: "external",
   sourcemap: "inline",
 });
 
