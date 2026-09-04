@@ -1,0 +1,122 @@
+Realny test użytkownika potwierdził, że cały przepływ webowego agenta już działa, ale ujawnił konkretną awarię jakości web.search.
+
+Użytkownik zlecił znalezienie najlepszego Samsunga dostępnego w Europie, z cenami i dostępnością w Polsce/Holandii.
+
+Agent poprawnie wykonał:
+
+web.search
+→ web.fetch
+→ PARTIAL_RESULT
+→ pokazał źródła
+
+Jednak web.search zwrócił wyłącznie wyniki typu:
+
+* Squarespace — Login
+* Squarespace — Account Dashboard
+* Squarespace — Account Dashboard / verified
+
+Następnie web.fetch pobrał stronę logowania Squarespace.
+
+To nie jest problem plannera ani partial result.
+
+CEL
+
+Napraw wyłącznie jakość i poprawność REALNEGO web.search.
+
+Najpierw ustal dokładnie, dlaczego zapytanie dotyczące Samsunga zostało zamienione na wyniki Squarespace.
+
+Sprawdź:
+
+1. dokładny query wysłany do Bing RSS;
+2. dokładny URL/request wysłany do wyszukiwarki;
+3. surową odpowiedź RSS;
+4. parser RSS;
+5. mapowanie title/url/description;
+6. czy wyniki nie pochodzą ze starego requestu/cache;
+7. czy query jest prawidłowo URL-encoded;
+8. czy normalizacja do 200 znaków nie niszczy sensu zapytania;
+9. czy parser nie miesza elementów/channel/link z item/link;
+10. czy Bing RSS rzeczywiście zwraca te wyniki dla tego query.
+
+Nie zgaduj przyczyny — znajdź ją na podstawie realnego requestu i odpowiedzi.
+
+WAŻNE
+
+Nie zmieniaj:
+
+* plannera;
+* Orchestratora;
+* partial result;
+* final.synthesis;
+* Androida;
+* Local Bridge;
+* pamięci;
+* UI;
+* OpenAI.
+
+Nie wykonuj szerokiego audytu.
+
+QUERY QUALITY
+
+Jeżeli obecne przekazywanie pierwszych 200 znaków pełnego promptu jest przyczyną słabych wyników, nie rozwiązuj tego kolejnym prostym slice(0, 200).
+
+web.search powinno otrzymywać krótkie zapytanie wyszukiwawcze zachowujące główną intencję użytkownika.
+
+Rozwiązanie ma być ogólne, nie specjalne dla Samsunga.
+
+Przykładowo długi cel użytkownika powinien zostać sprowadzony do zapytania odpowiadającego jego intencji, zamiast przypadkowo uciętego fragmentu promptu.
+
+Nie używaj modelu OpenAI do tworzenia query, jeśli quota jest niedostępna. Zastosuj małą deterministyczną normalizację/ekstrakcję tylko jeśli jest potrzebna.
+
+FILTROWANIE
+
+Nie pozwalaj automatycznie wybierać do web.fetch oczywiście nieadekwatnych wyników typu:
+
+* login;
+* account dashboard;
+* sign in;
+* verify account;
+
+jeżeli nie odpowiadają intencji wyszukiwania.
+
+Nie buduj jednak dużego systemu rankingowego.
+
+REALNY TEST
+
+Po naprawie wykonaj jeden REALNY test dokładnie dla klasy tego zadania:
+
+„Znajdź najlepszy aktualnie dostępny telefon Samsung w Europie, porównaj modele, ceny i dostępność w Polsce i Holandii.”
+
+Wymagane:
+
+web.search musi zwrócić wyniki rzeczywiście związane z Samsung/telefonami/ofertami.
+
+Następnie web.fetch ma pobrać co najmniej jedno ADEKWATNE źródło z tych wyników.
+
+Nie używaj controlled wyników wyszukiwarki.
+Nie mockuj Bing RSS.
+Nie używaj OpenAI.
+
+KRYTERIUM
+
+Nie wystarczy HTTP 200.
+
+Test przechodzi tylko wtedy, gdy rzeczywiste wyniki są semantycznie związane z zapytaniem.
+
+RAPORT
+
+Podaj:
+
+1. jaki dokładnie query otrzymało web.search w nieudanym teście;
+2. dlaczego Bing/parser zwrócił Squarespace;
+3. co dokładnie poprawiłeś;
+4. jaki query został użyty po poprawce;
+5. pierwsze 5 realnych wyników po poprawce;
+6. jakie źródło wybrał web.fetch;
+7. czy web.fetch pobrał treść związaną z Samsungiem;
+8. czy można ponowić TEN SAM test użytkownika w przeglądarce.
+
+Nie dodawaj nowych funkcji.
+
+Priorytet:
+web.search ma przede wszystkim ZNAJDOWAĆ TO, O CO UŻYTKOWNIK PYTA.
