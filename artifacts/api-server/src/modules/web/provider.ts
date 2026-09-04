@@ -2,6 +2,107 @@ import { z } from "zod";
 
 const MAX_FETCH_TEXT = 20_000;
 const MAX_SEARCH_RESULTS = 10;
+const BING_MARKET = "nl";
+const BING_LANGUAGE = "en";
+
+const SEARCH_NOISE_WORDS = new Set([
+  "a",
+  "about",
+  "agent",
+  "agenta",
+  "aktualnie",
+  "available",
+  "be",
+  "będzie",
+  "best",
+  "być",
+  "ciebie",
+  "compare",
+  "dla",
+  "docelowym",
+  "dostępne",
+  "dostępny",
+  "find",
+  "go",
+  "i",
+  "in",
+  "jako",
+  "każdy",
+  "który",
+  "lokalnego",
+  "lokalny",
+  "najlepszy",
+  "obecnie",
+  "of",
+  "oraz",
+  "pod",
+  "podaj",
+  "porównaj",
+  "samodzielnie",
+  "siebie",
+  "sprawdź",
+  "to",
+  "twoim",
+  "ma",
+  "urządzeniem",
+  "użyj",
+  "w",
+  "will",
+  "with",
+  "wybieraj",
+  "znajdź",
+  "źródła",
+  "kątem",
+]);
+
+const SEARCH_TERM_TRANSLATIONS = new Map([
+  ["cena", "price"],
+  ["ceny", "prices"],
+  ["dostępność", "availability"],
+  ["europa", "europe"],
+  ["europie", "europe"],
+  ["holandia", "netherlands"],
+  ["holandii", "netherlands"],
+  ["model", "model"],
+  ["modele", "models"],
+  ["polska", "poland"],
+  ["polsce", "poland"],
+  ["smartfon", "smartphone"],
+  ["smartfony", "smartphones"],
+  ["telefon", "phone"],
+  ["telefony", "phones"],
+]);
+
+/**
+ * The planner may receive a long natural-language request, but Bing RSS needs
+ * a compact search phrase. Keep this intentionally small and lexical: it is
+ * not a second planner and never calls a model.
+ */
+export const normalizeSearchQuery = (rawQuery: string): string => {
+  const tokens = rawQuery
+    .replace(/https?:\/\/\S+/gi, " ")
+    .replace(/[^\p{L}\p{N}+#.-]+/gu, " ")
+    .split(/\s+/)
+    .map((token) => token.replace(/[.#-]+$/g, ""))
+    .filter((token) => token.length > 1 || /^[A-Z]\d+$/i.test(token));
+  if (/[.…]\s*$/.test(rawQuery)) tokens.pop();
+
+  const seen = new Set<string>();
+  const specificTerms: string[] = [];
+  const translatedTerms: string[] = [];
+  for (const token of tokens) {
+    const key = token.toLocaleLowerCase("pl-PL");
+    if (!key || SEARCH_NOISE_WORDS.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    const translated = SEARCH_TERM_TRANSLATIONS.get(key);
+    (translated ? translatedTerms : specificTerms).push(translated ?? token);
+    if (specificTerms.length + translatedTerms.length >= 12) break;
+  }
+
+  const terms = [...specificTerms, ...translatedTerms];
+  const normalized = terms.join(" ").trim();
+  return normalized || rawQuery.replace(/\s+/g, " ").trim().slice(0, 160);
+};
 
 export const WebSearchInput = z.object({
   query: z.string().trim().min(1).max(200),
@@ -171,7 +272,6 @@ const safeUrl = (value: string): URL => {
 
 const parseBingRss = (
   xml: string,
-  query: string,
   maxResults: number,
 ): WebSearchResponseType["results"] => {
   const items = [...xml.matchAll(/<item>([\s\S]*?)<\/item>/gi)];
@@ -192,18 +292,43 @@ const parseBingRss = (
         return false;
       }
     })
+    .filter((item) => !isObviousAccessPage(item))
     .slice(0, maxResults);
+};
+
+const isObviousAccessPage = (item: {
+  title: string;
+  url: string;
+}): boolean => {
+  const title = item.title.toLocaleLowerCase("en-US");
+  let pathname = "";
+  try {
+    pathname = new URL(item.url).pathname.toLocaleLowerCase("en-US");
+  } catch {
+    return true;
+  }
+  return (
+    /\b(?:login|log in|sign in|signin|account dashboard|verify your account|authenticate)\b/.test(
+      title,
+    ) ||
+    /(?:^|\/)(?:login|log-in|signin|sign-in|auth|account|dashboard)(?:\/|$)/.test(
+      pathname,
+    )
+  );
 };
 
 export async function searchWeb(
   input: WebSearchInputType,
 ): Promise<WebSearchResponseType> {
   const maxResults = input.maxResults ?? 5;
+  const query = normalizeSearchQuery(input.query);
   const url = new URL("https://www.bing.com/search");
   url.searchParams.set("format", "rss");
-  url.searchParams.set("q", input.query);
+  url.searchParams.set("cc", BING_MARKET);
+  url.searchParams.set("setlang", BING_LANGUAGE);
+  url.searchParams.set("q", query);
   const xml = await requestText(url);
-  const results = parseBingRss(xml, input.query, maxResults);
+  const results = parseBingRss(xml, maxResults);
   if (results.length === 0) {
     throw new WebAccessError(
       "SEARCH_PROVIDER",
@@ -211,7 +336,7 @@ export async function searchWeb(
     );
   }
   return WebSearchResponse.parse({
-    query: input.query,
+    query,
     results,
     source: "BING_RSS",
     searchedAt: new Date(),

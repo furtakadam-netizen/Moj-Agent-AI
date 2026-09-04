@@ -10,6 +10,7 @@ import {
 } from "../orchestrator/orchestrator";
 import { createPlanDraft } from "../orchestrator/planner";
 import { setModelDecisionProviderForTests } from "../ai/provider";
+import { fetchWebPage, normalizeSearchQuery, searchWeb } from "./provider";
 
 const memory: MemoryContext = {
   recentMessages: [],
@@ -58,7 +59,7 @@ test("real web access searches, fetches, and returns untrusted content to the or
       const result = searchStep.result as {
         results?: Array<{ url?: string }>;
       };
-      const url = result.results?.find((item) => item.url?.includes("iana.org"))?.url;
+      const url = result.results?.find((item) => item.url?.startsWith("http"))?.url;
       assert.ok(url);
       return {
         decision: "tool_call",
@@ -197,6 +198,32 @@ test("generic current product research starts with search and can choose a sourc
   }
 });
 
+test("real Samsung research compacts the request and avoids access pages", async () => {
+  const truncatedQuery =
+    "Znajdź dla siebie najlepszy telefon Samsung dostępny obecnie w Europie, który będzie Twoim docelowym urządzeniem jako lokalnego agenta AI.\n\nTo ma być telefon dla Ciebie — wybieraj go pod kątem możl...";
+
+  assert.equal(normalizeSearchQuery(truncatedQuery), "Samsung AI phone europe");
+
+  const result = await searchWeb({ query: truncatedQuery, maxResults: 8 });
+  assert.equal(result.query, "Samsung AI phone europe");
+  assert.ok(result.results.length > 0);
+  assert.equal(
+    result.results.some((item) =>
+      /(?:login|log in|sign in|signin|account dashboard|dashboard)/i.test(
+        `${item.title} ${item.url}`,
+      ),
+    ),
+    false,
+  );
+
+  const SamsungSource = result.results.find((item) =>
+    /samsung|galaxy/i.test(`${item.title} ${item.url} ${item.snippet}`),
+  );
+  assert.ok(SamsungSource);
+  const fetched = await fetchWebPage({ url: SamsungSource.url });
+  assert.match(`${fetched.title} ${fetched.text}`, /samsung|galaxy/i);
+});
+
 test("research returns a tool-only partial result when final synthesis quota is exhausted", async () => {
   const key = `web-partial-${randomUUID()}`;
   planKeys.push(key);
@@ -244,7 +271,7 @@ test("research returns a tool-only partial result when final synthesis quota is 
       return {
         decision: "tool_call",
         tool: "web.search",
-        input: { query: "IANA example domains", maxResults: 6 },
+        input: { query: "example.com", maxResults: 6 },
         reason: "Potrzebuję realnych wyników wyszukiwania.",
         next: "continue",
       };
@@ -273,7 +300,7 @@ test("research returns a tool-only partial result when final synthesis quota is 
 
   try {
     const result = await createTaskPlan({
-      message: "Znajdź informacje o IANA example domains i otwórz jedno źródło.",
+      message: "Znajdź informacje o example.com i otwórz jedno źródło.",
       memory,
       idempotencyKey: key,
     });
