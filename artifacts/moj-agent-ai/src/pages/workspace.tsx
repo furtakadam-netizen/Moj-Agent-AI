@@ -44,8 +44,10 @@ function MessageBubble({ item, onShowTools, onHumanDecision, decisionPending }: 
   const isUser = item.role === 'user';
   const task = item.task;
   const taskStatus = task?.status;
+  const partialResult = task?.failureInfo as { kind?: string } | null;
+  const isPartialResult = partialResult?.kind === 'PARTIAL_RESULT';
   const localApprovalWaiting = task?.status === 'WAITING_HUMAN' &&
-    (task.failureInfo as { kind?: string } | null)?.kind === 'HUMAN_APPROVAL';
+    partialResult?.kind === 'HUMAN_APPROVAL';
   return (
     <article className={`animate-rise flex gap-3 ${isUser ? 'flex-row-reverse' : ''}`} data-testid={`message-${item.id}`}>
       <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${isUser ? 'bg-accent text-accent-foreground' : 'bg-primary/10 text-primary'}`}>
@@ -57,7 +59,7 @@ function MessageBubble({ item, onShowTools, onHumanDecision, decisionPending }: 
         </div>
         {task && <div className="mt-2 rounded-xl border border-border/80 bg-muted/35 px-3 py-2.5" data-testid={`status-plan-${item.id}`}>
           <div className="flex items-center justify-between gap-3 font-mono-app text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
-            <span>plan / {taskStatus?.toLowerCase().replaceAll('_', ' ')}</span>
+            <span>plan / {isPartialResult ? 'częściowy wynik' : taskStatus?.toLowerCase().replaceAll('_', ' ')}</span>
             <span>{task.currentStep}/{task.steps.length}</span>
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -68,6 +70,9 @@ function MessageBubble({ item, onShowTools, onHumanDecision, decisionPending }: 
               {index < task.steps.length - 1 && <span className="text-muted-foreground/40">→</span>}
             </span>)}
           </div>
+          {isPartialResult && <div className="mt-3 rounded-lg border border-accent/30 bg-accent/10 px-3 py-2.5 text-xs leading-5 text-accent-foreground" data-testid={`status-partial-result-${item.id}`}>
+            Research został wykonany. Końcowa synteza modelu jest obecnie niedostępna; poniżej pokazano wyłącznie dane z wykonanych narzędzi.
+          </div>}
           {task.decision && <div className="mt-3 border-t border-border/70 pt-3" data-testid={`decision-plan-${item.id}`}>
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono-app text-[9px] uppercase tracking-[0.12em] text-primary">decyzja / {task.decision.source}</span>

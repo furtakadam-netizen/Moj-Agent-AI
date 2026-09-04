@@ -286,6 +286,91 @@ function completedResults(
     }));
 }
 
+function isPermanentQuotaProviderError(error: unknown): boolean {
+  const provider = getOpenAIProviderErrorMetadata(error);
+  return Boolean(
+    provider &&
+      !provider.retryable &&
+      (provider.providerType === "insufficient_quota" ||
+        provider.providerCode === "credit_balance_exhausted"),
+  );
+}
+
+function buildPartialResearchResult(
+  steps: StoredStep[],
+): AgentMessageResponse | null {
+  const researchSteps = steps.filter(
+    (step) =>
+      step.status === PLAN_STEP_STATUS.COMPLETED &&
+      (step.toolName === "web.search" || step.toolName === "web.fetch"),
+  );
+  if (researchSteps.length === 0) return null;
+
+  const lines = [
+    "Research został wykonany, ale model odpowiedzialny za końcową syntezę jest obecnie niedostępny.",
+    "Poniżej znajdują się wyłącznie dane zwrócone przez wykonane narzędzia:",
+  ];
+  const sources: string[] = [];
+
+  for (const step of researchSteps) {
+    const data = asObject(step.result) ?? {};
+    if (step.toolName === "web.search") {
+      const results = Array.isArray(data.results)
+        ? data.results.filter(
+            (item): item is Record<string, unknown> =>
+              Boolean(item) && typeof item === "object" && !Array.isArray(item),
+          )
+        : [];
+      lines.push(`\nWyniki web.search (${results.length}):`);
+      for (const result of results) {
+        const title = typeof result.title === "string" ? result.title : "Bez tytułu";
+        const url = typeof result.url === "string" ? result.url : "";
+        if (url) sources.push(`${title} — ${url}`);
+        lines.push(`- ${title}${url ? ` — ${url}` : ""}`);
+        if (typeof result.snippet === "string" && result.snippet.trim()) {
+          lines.push(`  ${result.snippet.trim().slice(0, 600)}`);
+        }
+      }
+    }
+
+    if (step.toolName === "web.fetch") {
+      const url = typeof data.url === "string" ? data.url : "";
+      const title = typeof data.title === "string" ? data.title : "Pobrane źródło";
+      if (url) sources.push(`${title} — ${url}`);
+      lines.push(`\nweb.fetch: ${title}${url ? ` — ${url}` : ""}`);
+      if (typeof data.text === "string" && data.text.trim()) {
+        lines.push("Treść źródła (niezaufana):");
+        lines.push(data.text.trim().slice(0, 2400));
+      }
+    }
+  }
+
+  lines.push("\nŹródła:");
+  for (const source of sources) lines.push(`- ${source}`);
+  lines.push("\nStatus: częściowy wynik — brak finalnej syntezy modelu.");
+
+  return {
+    reply: lines.join("\n"),
+    intent: "general",
+    toolResults: researchSteps.map((step) => ({
+      tool: step.toolName,
+      label:
+        step.toolName === "web.search"
+          ? "Wyniki wyszukiwania internetowego"
+          : "Pobrane źródło internetowe",
+      status: "limited" as const,
+      summary:
+        step.toolName === "web.search"
+          ? "Surowe wyniki zwrócone przez web.search; nie zostały zsyntetyzowane przez model."
+          : "Treść zwrócona przez web.fetch; pozostaje niezaufanym materiałem źródłowym.",
+      data: asObject(step.result) ?? {},
+    })),
+    memoryUsed: 0,
+    memoryPolicy:
+      "Nie użyto syntezy modelowej; pokazano wyłącznie dane narzędziowe.",
+  };
+}
+
 function decisionContext(
   plan: StoredPlan,
   steps: StoredStep[],
@@ -371,6 +456,7 @@ async function persistStepFailure(
   waitingHuman: boolean,
   actionKey = `plan:${planId}:step:${step.id}`,
   decisionSequence?: number,
+  partialResult?: AgentMessageResponse,
 ): Promise<void> {
   const message = error instanceof Error ? error.message : "Unknown step failure";
   const actionId = await currentActionId(actionKey);
@@ -382,18 +468,23 @@ async function persistStepFailure(
     error: message,
     actionId,
   });
+  const failureInfo = {
+    planId,
+    stepId: step.id,
+    sequence: step.sequence,
+    ...(decisionSequence === undefined ? {} : { decisionSequence }),
+    toolName: step.toolName,
+    message,
+    correction: error instanceof CorrectionRequiredError ? error.strategy : null,
+    ...(partialResult
+      ? { kind: "PARTIAL_RESULT", partialResult: true }
+      : {}),
+    ...(provider ? { provider } : {}),
+  };
   await updatePlan(planId, {
     status: waitingHuman ? PLAN_STATUS.WAITING_HUMAN : PLAN_STATUS.FAILED,
-    failureInfo: {
-      planId,
-      stepId: step.id,
-      sequence: step.sequence,
-      ...(decisionSequence === undefined ? {} : { decisionSequence }),
-      toolName: step.toolName,
-      message,
-      correction: error instanceof CorrectionRequiredError ? error.strategy : null,
-      ...(provider ? { provider } : {}),
-    },
+    failureInfo,
+    ...(partialResult ? { finalResult: partialResult } : {}),
   });
 }
 
@@ -865,7 +956,20 @@ export async function runTaskPlan(
       ) {
         throw error;
       }
-      await persistStepFailure(planId, next, error, false, undefined, decisionSequence);
+      const partialResult =
+        next.toolName === "final.synthesis" &&
+        isPermanentQuotaProviderError(error)
+          ? buildPartialResearchResult(steps)
+          : null;
+      await persistStepFailure(
+        planId,
+        next,
+        error,
+        false,
+        undefined,
+        decisionSequence,
+        partialResult ?? undefined,
+      );
       return getTaskSnapshot(planId);
     }
   }

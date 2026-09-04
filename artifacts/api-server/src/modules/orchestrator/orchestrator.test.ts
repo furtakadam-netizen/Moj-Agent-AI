@@ -640,7 +640,21 @@ test("Tool Registry exposes the complete first travel tool family", () => {
   const tools = listRegisteredTools();
   assert.deepEqual(
     tools.map((tool) => tool.name),
-    ["flights.search", "hotels.search", "transport.search", "web.search", "web.fetch"],
+    [
+      "flights.search",
+      "hotels.search",
+      "transport.search",
+      "web.search",
+      "web.fetch",
+      "local.echo",
+      "local.system_info",
+      "local.files.list",
+      "local.files.read",
+      "local.files.write",
+      "local.clipboard.read",
+      "local.clipboard.write",
+      "local.notification",
+    ],
   );
   for (const name of ["flights.search", "hotels.search", "transport.search"]) {
     const tool = getRegisteredTool(name);
@@ -750,7 +764,7 @@ test("fallback executes a complete multi-stage trip workflow and labels demo dat
   }
 });
 
-test("credit exhaustion fails before fallback or tool execution and persists provider metadata", async () => {
+test("credit exhaustion falls back to tool execution and isolates synthesis failure", async () => {
   const key = `orchestrator-quota-${randomUUID()}`;
   planKeys.push(key);
   const originalFetch = globalThis.fetch;
@@ -788,15 +802,17 @@ test("credit exhaustion fails before fallback or tool execution and persists pro
       idempotencyKey: key,
     });
     assert.equal(result.status, "FAILED");
-    assert.equal(fetchCalls, 1);
-    assert.equal(result.steps[0]?.status, "FAILED");
-    assert.equal(result.steps[0]?.result, null);
+    assert.equal(fetchCalls, 3);
+    assert.equal(result.steps[0]?.status, "COMPLETED");
+    assert.notEqual(result.steps[0]?.result, null);
+    assert.equal(result.steps[1]?.toolName, "final.synthesis");
+    assert.equal(result.steps[1]?.status, "FAILED");
     assert.deepEqual(result.failureInfo, {
       planId: result.planId,
-      stepId: result.steps[0]?.id,
-      sequence: 1,
-      decisionSequence: 1,
-      toolName: "flights.search",
+      stepId: result.steps[1]?.id,
+      sequence: 2,
+      decisionSequence: 2,
+      toolName: "final.synthesis",
       message: "OpenAI request failed with 429 (credit_balance_exhausted)",
       correction: null,
       provider: {
@@ -813,8 +829,9 @@ test("credit exhaustion fails before fallback or tool execution and persists pro
       .select()
       .from(agentPlanDecisions)
       .where(eq(agentPlanDecisions.planId, result.planId));
-    assert.equal(decisions.length, 0);
+    assert.equal(decisions.length, 2);
     actionKeys.push(`plan:${result.planId}:decision:1`);
+    actionKeys.push(`plan:${result.planId}:decision:2`);
   } finally {
     globalThis.fetch = originalFetch;
     if (originalApiKey === undefined) delete process.env.OPENAI_API_KEY;

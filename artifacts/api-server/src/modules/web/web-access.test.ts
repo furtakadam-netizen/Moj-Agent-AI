@@ -196,3 +196,144 @@ test("generic current product research starts with search and can choose a sourc
     actionKeys.push(`plan:${result.planId}:step:${step.id}`);
   }
 });
+
+test("research returns a tool-only partial result when final synthesis quota is exhausted", async () => {
+  const key = `web-partial-${randomUUID()}`;
+  planKeys.push(key);
+  const originalFetch = globalThis.fetch;
+  const originalApiKey = process.env.OPENAI_API_KEY;
+  const originalIntegrationKey = process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+  process.env.OPENAI_API_KEY = "test-key";
+  delete process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+  globalThis.fetch = async (input, init) => {
+    const url =
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url;
+    if (url.endsWith("/chat/completions")) {
+      return new Response(
+        JSON.stringify({
+          error: {
+            type: "insufficient_quota",
+            code: "credit_balance_exhausted",
+            message: "You have no credits remaining.",
+          },
+        }),
+        {
+          status: 429,
+          headers: {
+            "content-type": "application/json",
+            "x-request-id": "req-test-synthesis-quota",
+          },
+        },
+      );
+    }
+    return originalFetch(input, init);
+  };
+
+  setModelDecisionProviderForTests((context) => {
+    const searchStep = context.stepResults.find(
+      (step) => step.toolName === "web.search",
+    );
+    const fetchStep = context.stepResults.find(
+      (step) => step.toolName === "web.fetch",
+    );
+    if (!searchStep) {
+      return {
+        decision: "tool_call",
+        tool: "web.search",
+        input: { query: "IANA example domains", maxResults: 6 },
+        reason: "Potrzebuję realnych wyników wyszukiwania.",
+        next: "continue",
+      };
+    }
+    if (!fetchStep) {
+      const result = searchStep.result as {
+        results?: Array<{ url?: string }>;
+      };
+      const url = result.results?.find((item) => item.url?.startsWith("http"))?.url;
+      assert.ok(url);
+      return {
+        decision: "tool_call",
+        tool: "web.fetch",
+        input: { url },
+        reason: "Otwieram realne źródło internetowe.",
+        next: "continue",
+      };
+    }
+    return {
+      decision: "final",
+      response: "Dane są gotowe do syntezy.",
+      reason: "Oba narzędzia researchowe zakończyły pracę.",
+      next: "stop",
+    };
+  });
+
+  try {
+    const result = await createTaskPlan({
+      message: "Znajdź informacje o IANA example domains i otwórz jedno źródło.",
+      memory,
+      idempotencyKey: key,
+    });
+    for (let sequence = 1; sequence <= 3; sequence += 1) {
+      actionKeys.push(`plan:${result.planId}:decision:${sequence}`);
+    }
+    for (const step of result.steps) {
+      actionKeys.push(`plan:${result.planId}:step:${step.id}`);
+    }
+
+    assert.equal(result.status, "FAILED");
+    assert.equal(result.failureInfo?.kind, "PARTIAL_RESULT");
+    assert.equal(result.failureInfo?.partialResult, true);
+    assert.equal(result.steps.find((step) => step.toolName === "final.synthesis")?.status, "FAILED");
+    assert.deepEqual(
+      result.steps
+        .filter((step) => step.toolName === "web.search" || step.toolName === "web.fetch")
+        .map((step) => step.status),
+      ["COMPLETED", "COMPLETED"],
+    );
+    assert.ok(result.finalResult);
+    assert.equal(result.finalResult?.toolResults.length, 2);
+    assert.deepEqual(
+      result.finalResult?.toolResults.map((tool) => [tool.tool, tool.status]),
+      [
+        ["web.search", "limited"],
+        ["web.fetch", "limited"],
+      ],
+    );
+    assert.match(result.finalResult?.reply ?? "", /Research został wykonany/);
+    assert.match(result.finalResult?.reply ?? "", /Status: częściowy wynik/);
+    assert.doesNotMatch(result.finalResult?.reply ?? "", /source:\s*model/i);
+
+    const actionIds = result.steps
+      .filter((step) => step.toolName === "web.search" || step.toolName === "web.fetch")
+      .map((step) => step.actionId)
+      .filter((actionId): actionId is string => Boolean(actionId));
+    const actions = await db
+      .select({
+        status: agentActions.status,
+        verificationStatus: agentActions.verificationStatus,
+      })
+      .from(agentActions)
+      .where(inArray(agentActions.id, actionIds));
+    assert.equal(actions.length, 2);
+    assert.deepEqual(
+      actions.map((action) => [action.status, action.verificationStatus]),
+      [
+        ["completed", "verified"],
+        ["completed", "verified"],
+      ],
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalApiKey === undefined) delete process.env.OPENAI_API_KEY;
+    else process.env.OPENAI_API_KEY = originalApiKey;
+    if (originalIntegrationKey === undefined) {
+      delete process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+    } else {
+      process.env.AI_INTEGRATIONS_OPENAI_API_KEY = originalIntegrationKey;
+    }
+  }
+});

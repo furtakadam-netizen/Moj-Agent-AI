@@ -75,12 +75,15 @@ await build({
 const testFiles = process.env.LOCAL_ONLY
   ? [localAgentTestOutput]
   : [output, orchestratorOutput, webAccessOutput, localAgentTestOutput];
+const testEnv = { ...process.env };
+delete testEnv.OPENAI_API_KEY;
+delete testEnv.AI_INTEGRATIONS_OPENAI_API_KEY;
 const test = spawnSync(
   process.execPath,
   ["--test", ...testFiles],
   {
   stdio: "inherit",
-    env: { ...process.env, REFERENCE_CLIENT_PATH: localAgentOutput },
+    env: { ...testEnv, REFERENCE_CLIENT_PATH: localAgentOutput },
   },
 );
 
