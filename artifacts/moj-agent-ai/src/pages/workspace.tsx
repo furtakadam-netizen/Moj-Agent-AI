@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'wouter';
-import { useGetAgentStatus, useHealthCheck, useSearchFlights, useSendAgentMessage, getGetAgentStatusQueryKey, getHealthCheckQueryKey } from '@workspace/api-client-react';
-import type { AgentMessageResponse, MemoryContext, ToolResult, FlightSearchResponse } from '@workspace/api-client-react';
+import { useGetAgentStatus, useHealthCheck, useSearchFlights, useCreateAgentTask, getGetAgentStatusQueryKey, getHealthCheckQueryKey } from '@workspace/api-client-react';
+import type { AgentMessageResponse, AgentTaskResponse, MemoryContext, FlightSearchResponse } from '@workspace/api-client-react';
 import { ArrowUp, CalendarDays, Check, ChevronDown, FileText, LoaderCircle, LockKeyhole, MessageSquareText, Plane, RefreshCw, Search, Send, SlidersHorizontal, Terminal, UserRound, X, Zap, Activity } from 'lucide-react';
 import { AgentMark, AgentShell } from '@/components/agent-shell';
 
-type ChatItem = { id: string; role: 'user' | 'assistant'; content: string; response?: AgentMessageResponse };
+type ChatItem = { id: string; role: 'user' | 'assistant'; content: string; response?: AgentMessageResponse; task?: AgentTaskResponse };
 
 const starterMessages: ChatItem[] = [
   { id: 'welcome', role: 'assistant', content: 'Dzień dobry, Anno. Jestem gotowy — bez pośpiechu, z pełnym wglądem w to, co przekazujesz. Od czego zaczynamy?' },
@@ -42,6 +42,8 @@ function DotStatus({ state }: { state: string }) {
 
 function MessageBubble({ item, onShowTools }: { item: ChatItem; onShowTools: (response: AgentMessageResponse) => void }) {
   const isUser = item.role === 'user';
+  const task = item.task;
+  const taskStatus = task?.status;
   return (
     <article className={`animate-rise flex gap-3 ${isUser ? 'flex-row-reverse' : ''}`} data-testid={`message-${item.id}`}>
       <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${isUser ? 'bg-accent text-accent-foreground' : 'bg-primary/10 text-primary'}`}>
@@ -51,6 +53,20 @@ function MessageBubble({ item, onShowTools }: { item: ChatItem; onShowTools: (re
         <div className={`rounded-2xl px-4 py-3.5 text-sm leading-6 ${isUser ? 'rounded-tr-md bg-sidebar text-sidebar-foreground' : 'rounded-tl-md border border-border bg-card shadow-xs'}`}>
           {item.content}
         </div>
+        {task && <div className="mt-2 rounded-xl border border-border/80 bg-muted/35 px-3 py-2.5" data-testid={`status-plan-${item.id}`}>
+          <div className="flex items-center justify-between gap-3 font-mono-app text-[9px] uppercase tracking-[0.12em] text-muted-foreground">
+            <span>plan / {taskStatus?.toLowerCase().replaceAll('_', ' ')}</span>
+            <span>{task.currentStep}/{task.steps.length}</span>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {task.steps.map((step, index) => <span key={step.id} className="inline-flex items-center gap-1.5">
+              <span className={`rounded-full px-2 py-1 font-mono-app text-[9px] ${step.status === 'COMPLETED' ? 'bg-primary/10 text-primary' : step.status === 'FAILED' ? 'bg-destructive/10 text-destructive' : step.status === 'EXECUTING' ? 'bg-accent/20 text-accent-foreground' : 'bg-background text-muted-foreground'}`}>
+                {step.sequence}. {step.toolName === 'final.synthesis' ? 'synteza' : step.toolName}
+              </span>
+              {index < task.steps.length - 1 && <span className="text-muted-foreground/40">→</span>}
+            </span>)}
+          </div>
+        </div>}
         {item.response?.toolResults?.length ? (
           <button type="button" onClick={() => onShowTools(item.response as AgentMessageResponse)} className="mt-2 inline-flex items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-2.5 py-1.5 font-mono-app text-[10px] uppercase tracking-[0.12em] text-primary transition-colors hover:bg-primary/10" data-testid={`button-tools-${item.id}`}>
             <Terminal size={12} /> {item.response.toolResults.length} wynik{item.response.toolResults.length === 1 ? '' : 'i'} narzędzia <ArrowUp size={11} className="rotate-45" />
@@ -131,7 +147,7 @@ function ToolDrawer({ response, onClose }: { response: AgentMessageResponse; onC
 export default function Workspace() {
   const statusQuery = useGetAgentStatus({ query: { queryKey: getGetAgentStatusQueryKey(), retry: 1 } });
   const healthQuery = useHealthCheck({ query: { queryKey: getHealthCheckQueryKey(), retry: 1 } });
-  const sendMessage = useSendAgentMessage();
+  const sendTask = useCreateAgentTask();
   const [messages, setMessages] = useState<ChatItem[]>(() =>
     conversationMemoryEnabled() ? readLocal<ChatItem[]>(CHAT_KEY, starterMessages) : starterMessages,
   );
@@ -148,7 +164,7 @@ export default function Workspace() {
   const submit = (event?: FormEvent, retry?: { message: string; idempotencyKey: string }) => {
     event?.preventDefault();
     const clean = retry?.message ?? draft.trim();
-    if (!clean || sendMessage.isPending) return;
+    if (!clean || sendTask.isPending) return;
     setSendError('');
     const request = retry ?? { message: clean, idempotencyKey: crypto.randomUUID() };
     setRetryRequest(request);
@@ -158,10 +174,17 @@ export default function Workspace() {
       setDraft('');
     }
     const context: MemoryContext = { ...memory, recentMessages: messages.slice(-4).map(({ role, content }) => ({ role, content })) };
-    sendMessage.mutate({ data: { message: clean, memory: context, idempotencyKey: request.idempotencyKey } }, {
-      onSuccess: (response) => {
+    sendTask.mutate({ data: { message: clean, memory: context, idempotencyKey: request.idempotencyKey } }, {
+      onSuccess: (task) => {
         setRetryRequest(undefined);
-        setMessages((current) => [...current, { id: `assistant-${Date.now()}`, role: 'assistant', content: response.reply, response }]);
+        const response = task.finalResult ?? undefined;
+        setMessages((current) => [...current, {
+          id: `assistant-${Date.now()}`,
+          role: 'assistant',
+          content: response?.reply ?? (task.status === 'WAITING_HUMAN' ? 'Zadanie czeka na decyzję człowieka.' : 'Zadanie nie zostało zakończone.'),
+          response,
+          task,
+        }]);
       },
       onError: () => setSendError('Nie udało się uzyskać odpowiedzi. Twoja wiadomość nie została zapisana po stronie agenta.')
     });
@@ -187,11 +210,11 @@ export default function Workspace() {
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
         <section className="min-w-0 rounded-[26px] border border-border bg-background/50" data-testid="panel-conversation">
           <div className="flex items-center justify-between border-b border-border px-5 py-4 md:px-7"><div className="flex items-center gap-2.5"><MessageSquareText size={16} className="text-primary" /><span className="font-display text-sm font-semibold">Rozmowa bez etykiet</span></div><span className="font-mono-app text-[9px] uppercase tracking-[0.15em] text-muted-foreground">{messages.length} wpis{messages.length === 1 ? '' : 'y'}</span></div>
-          <div className="min-h-[410px] space-y-6 px-5 py-7 md:px-9 md:py-9">{messages.map((item) => <MessageBubble item={item} onShowTools={setToolResponse} key={item.id} />)}{sendMessage.isPending && <MessageSkeleton />}{sendError && <div className="flex items-center gap-2 rounded-xl border border-destructive/20 bg-destructive/5 px-3 py-2.5 text-xs text-destructive" data-testid="text-send-error"><RefreshCw size={14} />{sendError}<button type="button" onClick={() => retryRequest && submit(undefined, retryRequest)} className="ml-auto font-semibold underline" data-testid="button-retry-message">Ponów</button></div>}</div>
+           <div className="min-h-[410px] space-y-6 px-5 py-7 md:px-9 md:py-9">{messages.map((item) => <MessageBubble item={item} onShowTools={setToolResponse} key={item.id} />)}{sendTask.isPending && <MessageSkeleton />}{sendError && <div className="flex items-center gap-2 rounded-xl border border-destructive/20 bg-destructive/5 px-3 py-2.5 text-xs text-destructive" data-testid="text-send-error"><RefreshCw size={14} />{sendError}<button type="button" onClick={() => retryRequest && submit(undefined, retryRequest)} className="ml-auto font-semibold underline" data-testid="button-retry-message">Ponów</button></div>}</div>
           <div className="relative border-t border-border p-4 md:p-5">
             {showFlights && <FlightPanel onClose={() => setShowFlights(false)} onResult={(result) => { setFlightResult(result); setShowFlights(false); }} />}
             {flightResult && <FlightResults result={flightResult} onClose={() => setFlightResult(undefined)} />}
-            <form onSubmit={submit} className="rounded-2xl border border-input bg-card p-3 shadow-xs transition-shadow focus-within:border-primary/40 focus-within:shadow-md"><textarea id="agent-composer" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } }} placeholder="Napisz, co masz na myśli..." rows={2} className="w-full resize-none bg-transparent px-1 text-sm leading-6 outline-none placeholder:text-muted-foreground/65" data-testid="input-agent-message" /><div className="mt-2 flex items-center justify-between"><div className="flex items-center gap-1"><button type="button" onClick={() => setShowFlights(!showFlights)} className={`rounded-lg p-2 transition-colors ${showFlights ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`} aria-label="Otwórz wyszukiwarkę lotów" data-testid="button-open-flight-search"><Plane size={16} /></button><button type="button" onClick={() => setShowMemory(!showMemory)} className={`rounded-lg p-2 transition-colors ${showMemory ? 'bg-accent/20 text-accent-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`} aria-label="Pokaż używaną pamięć" data-testid="button-open-memory"><LockKeyhole size={16} /></button><span className="ml-2 hidden text-[10px] text-muted-foreground sm:inline">Enter, aby wysłać · Shift + Enter, nowa linia</span></div><button type="submit" disabled={!draft.trim() || sendMessage.isPending} className="flex h-9 items-center gap-2 rounded-xl bg-primary px-3.5 text-xs font-bold text-primary-foreground transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40" data-testid="button-send-message">{sendMessage.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Send size={14} />} Wyślij</button></div></form>
+             <form onSubmit={submit} className="rounded-2xl border border-input bg-card p-3 shadow-xs transition-shadow focus-within:border-primary/40 focus-within:shadow-md"><textarea id="agent-composer" value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); } }} placeholder="Napisz, co masz na myśli..." rows={2} className="w-full resize-none bg-transparent px-1 text-sm leading-6 outline-none placeholder:text-muted-foreground/65" data-testid="input-agent-message" /><div className="mt-2 flex items-center justify-between"><div className="flex items-center gap-1"><button type="button" onClick={() => setShowFlights(!showFlights)} className={`rounded-lg p-2 transition-colors ${showFlights ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`} aria-label="Otwórz wyszukiwarkę lotów" data-testid="button-open-flight-search"><Plane size={16} /></button><button type="button" onClick={() => setShowMemory(!showMemory)} className={`rounded-lg p-2 transition-colors ${showMemory ? 'bg-accent/20 text-accent-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`} aria-label="Pokaż używaną pamięć" data-testid="button-open-memory"><LockKeyhole size={16} /></button><span className="ml-2 hidden text-[10px] text-muted-foreground sm:inline">Enter, aby wysłać · Shift + Enter, nowa linia</span></div><button type="submit" disabled={!draft.trim() || sendTask.isPending} className="flex h-9 items-center gap-2 rounded-xl bg-primary px-3.5 py-2 text-xs font-bold text-primary-foreground transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40" data-testid="button-send-message">{sendTask.isPending ? <LoaderCircle size={14} className="animate-spin" /> : <Send size={14} />} Wyślij</button></div></form>
             {showMemory && <div className="mt-3 rounded-xl border border-accent/25 bg-accent/10 px-3.5 py-3 text-[11px] leading-5 text-muted-foreground" data-testid="status-memory-preview"><span className="font-semibold text-accent-foreground">Agent otrzyma:</span> {memory.relevantNotes.length} notatk{memory.relevantNotes.length === 1 ? 'ę' : 'i'}, {memory.preferences.length} preferencj{memory.preferences.length === 1 ? 'ę' : 'i'} i ostatnie wiadomości. <Link href="/settings" className="font-semibold text-accent-foreground underline underline-offset-2" data-testid="link-memory-settings">Zmień zasady</Link></div>}
           </div>
         </section>

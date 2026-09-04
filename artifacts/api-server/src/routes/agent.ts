@@ -1,5 +1,12 @@
 import { Router, type IRouter } from "express";
 import {
+  CreateAgentTaskBody,
+  CreateAgentTaskResponse,
+  DecideAgentTaskBody,
+  DecideAgentTaskParams,
+  DecideAgentTaskResponse,
+  GetAgentTaskParams,
+  GetAgentTaskResponse,
   GetAgentStatusResponse,
   SendAgentMessageBody,
   SendAgentMessageResponse,
@@ -12,6 +19,13 @@ import {
   PolicyBypassError,
 } from "../modules/actions/action-gateway";
 import { evaluateActionPolicy } from "../modules/policy/policy-engine";
+import {
+  createTaskPlan,
+  decideTask,
+  getTaskSnapshot,
+  TaskNotFoundError,
+  TaskStateConflictError,
+} from "../modules/orchestrator/orchestrator";
 
 const router: IRouter = Router();
 
@@ -89,6 +103,78 @@ router.post("/agent/message", async (req, res) => {
     }
     req.log.error({ err: error }, "Agent request failed");
     res.status(502).json({ error: "Agent chwilowo nie może wykonać tego polecenia." });
+  }
+});
+
+router.post("/agent/tasks", async (req, res): Promise<void> => {
+  const parsed = CreateAgentTaskBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Zadanie lub kontekst pamięci ma nieprawidłowy format." });
+    return;
+  }
+
+  try {
+    const result = await createTaskPlan(parsed.data);
+    res.json(CreateAgentTaskResponse.parse(result));
+  } catch (error) {
+    if (error instanceof ActionInProgressError || error instanceof IdempotencyConflictError) {
+      res.status(409).json({ error: "To wykonanie nadal trwa. Ponów za chwilę z tym samym kluczem." });
+      return;
+    }
+    req.log.error({ err: error }, "Durable agent task failed");
+    res.status(502).json({ error: "Nie udało się przygotować trwałego zadania." });
+  }
+});
+
+router.get("/agent/tasks/:planId", async (req, res): Promise<void> => {
+  const params = GetAgentTaskParams.safeParse(req.params);
+  if (!params.success) {
+    res.status(400).json({ error: "Nieprawidłowy identyfikator planu." });
+    return;
+  }
+  try {
+    const result = await getTaskSnapshot(params.data.planId);
+    res.json(GetAgentTaskResponse.parse(result));
+  } catch (error) {
+    if (error instanceof TaskNotFoundError) {
+      res.status(404).json({ error: "Plan nie istnieje." });
+      return;
+    }
+    req.log.error({ err: error }, "Durable agent task lookup failed");
+    res.status(502).json({ error: "Nie udało się odczytać planu." });
+  }
+});
+
+router.post("/agent/tasks/:planId/decision", async (req, res): Promise<void> => {
+  const params = DecideAgentTaskParams.safeParse(req.params);
+  const body = DecideAgentTaskBody.safeParse(req.body);
+  if (!params.success || !body.success) {
+    res.status(400).json({ error: "Decyzja Human Gateway ma nieprawidłowy format." });
+    return;
+  }
+  try {
+    const result = await decideTask({
+      planId: params.data.planId,
+      decision: body.data.decision,
+      idempotencyKey: body.data.idempotencyKey,
+      ttlMs: body.data.ttlMs ?? 60_000,
+    });
+    res.json(DecideAgentTaskResponse.parse(result));
+  } catch (error) {
+    if (error instanceof TaskNotFoundError) {
+      res.status(404).json({ error: "Plan nie istnieje." });
+      return;
+    }
+    if (error instanceof TaskStateConflictError) {
+      res.status(409).json({ error: error.message });
+      return;
+    }
+    if (error instanceof ActionInProgressError || error instanceof IdempotencyConflictError) {
+      res.status(409).json({ error: "To wykonanie nadal trwa. Ponów za chwilę." });
+      return;
+    }
+    req.log.error({ err: error }, "Durable agent task decision failed");
+    res.status(502).json({ error: "Nie udało się zastosować decyzji." });
   }
 });
 

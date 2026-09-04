@@ -23,6 +23,9 @@ import type {
   AgentMessageInput,
   AgentMessageResponse,
   AgentStatus,
+  AgentTaskDecisionInput,
+  AgentTaskInput,
+  AgentTaskResponse,
   FlightSearchInput,
   FlightSearchResponse,
   HealthStatus
@@ -353,5 +356,226 @@ export const useSearchFlights = <TError = ErrorType<void>,
         TContext
       > => {
       return useMutation(getSearchFlightsMutationOptions(options));
+    }
+
+export const getCreateAgentTaskUrl = () => {
+
+
+
+
+  return `/api/agent/tasks`
+}
+
+/**
+ * Plans and executes a task through the registered tool gateway
+ * @summary Create and execute a durable multi-step agent task
+ */
+export const createAgentTask = async (agentTaskInput: AgentTaskInput, options?: Parameters<typeof customFetch>[1]): Promise<AgentTaskResponse> => {
+
+  return customFetch<AgentTaskResponse>(getCreateAgentTaskUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(agentTaskInput)
+  }
+);}
+
+
+
+
+
+export const getCreateAgentTaskMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAgentTask>>, TError,{data: BodyType<AgentTaskInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createAgentTask>>, TError,{data: BodyType<AgentTaskInput>}, TContext> => {
+
+const mutationKey = ['createAgentTask'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createAgentTask>>, {data: BodyType<AgentTaskInput>}> = (props) => {
+          const {data} = props ?? {};
+
+          return  createAgentTask(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateAgentTaskMutationResult = NonNullable<Awaited<ReturnType<typeof createAgentTask>>>
+    export type CreateAgentTaskMutationBody = BodyType<AgentTaskInput>
+    export type CreateAgentTaskMutationError = ErrorType<void>
+
+    /**
+ * @summary Create and execute a durable multi-step agent task
+ */
+export const useCreateAgentTask = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAgentTask>>, TError,{data: BodyType<AgentTaskInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof createAgentTask>>,
+        TError,
+        {data: BodyType<AgentTaskInput>},
+        TContext
+      > => {
+      return useMutation(getCreateAgentTaskMutationOptions(options));
+    }
+
+export const getGetAgentTaskUrl = (planId: string,) => {
+
+
+
+
+  return `/api/agent/tasks/${planId}`
+}
+
+/**
+ * @summary Get a durable task
+ */
+export const getAgentTask = async (planId: string, options?: Parameters<typeof customFetch>[1]): Promise<AgentTaskResponse> => {
+
+  return customFetch<AgentTaskResponse>(getGetAgentTaskUrl(planId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetAgentTaskQueryKey = (planId: string,) => {
+    return [
+    `/api/agent/tasks/${planId}`
+    ] as const;
+    }
+
+
+export const getGetAgentTaskQueryOptions = <TData = Awaited<ReturnType<typeof getAgentTask>>, TError = ErrorType<void>>(planId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAgentTask>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAgentTaskQueryKey(planId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAgentTask>>> = ({ signal }) => getAgentTask(planId, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: planId !== null && planId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAgentTask>>, TError, TData> & { queryKey: QueryKey }
+}
+
+export type GetAgentTaskQueryResult = NonNullable<Awaited<ReturnType<typeof getAgentTask>>>
+export type GetAgentTaskQueryError = ErrorType<void>
+
+
+/**
+ * @summary Get a durable task
+ */
+
+export function useGetAgentTask<TData = Awaited<ReturnType<typeof getAgentTask>>, TError = ErrorType<void>>(
+ planId: string, options?: { query?:UseQueryOptions<Awaited<ReturnType<typeof getAgentTask>>, TError, TData>, request?: SecondParameter<typeof customFetch>}
+
+ ):  UseQueryResult<TData, TError> & { queryKey: QueryKey } {
+
+  const queryOptions = getGetAgentTaskQueryOptions(planId,options)
+
+  const query = useQuery(queryOptions) as  UseQueryResult<TData, TError> & { queryKey: QueryKey };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+
+export const getDecideAgentTaskUrl = (planId: string,) => {
+
+
+
+
+  return `/api/agent/tasks/${planId}/decision`
+}
+
+/**
+ * @summary Submit a Human Gateway decision for a waiting task
+ */
+export const decideAgentTask = async (planId: string,
+    agentTaskDecisionInput: AgentTaskDecisionInput, options?: Parameters<typeof customFetch>[1]): Promise<AgentTaskResponse> => {
+
+  return customFetch<AgentTaskResponse>(getDecideAgentTaskUrl(planId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(agentTaskDecisionInput)
+  }
+);}
+
+
+
+
+
+export const getDecideAgentTaskMutationOptions = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof decideAgentTask>>, TError,{planId: string;data: BodyType<AgentTaskDecisionInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof decideAgentTask>>, TError,{planId: string;data: BodyType<AgentTaskDecisionInput>}, TContext> => {
+
+const mutationKey = ['decideAgentTask'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof decideAgentTask>>, {planId: string;data: BodyType<AgentTaskDecisionInput>}> = (props) => {
+          const {planId,data} = props ?? {};
+
+          return  decideAgentTask(planId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DecideAgentTaskMutationResult = NonNullable<Awaited<ReturnType<typeof decideAgentTask>>>
+    export type DecideAgentTaskMutationBody = BodyType<AgentTaskDecisionInput>
+    export type DecideAgentTaskMutationError = ErrorType<void>
+
+    /**
+ * @summary Submit a Human Gateway decision for a waiting task
+ */
+export const useDecideAgentTask = <TError = ErrorType<void>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof decideAgentTask>>, TError,{planId: string;data: BodyType<AgentTaskDecisionInput>}, TContext>, request?: SecondParameter<typeof customFetch>}
+ ): UseMutationResult<
+        Awaited<ReturnType<typeof decideAgentTask>>,
+        TError,
+        {planId: string;data: BodyType<AgentTaskDecisionInput>},
+        TContext
+      > => {
+      return useMutation(getDecideAgentTaskMutationOptions(options));
     }
 

@@ -129,3 +129,172 @@ export const SearchFlightsResponse = zod.object({
 })
 
 
+/**
+ * Plans and executes a task through the registered tool gateway
+ * @summary Create and execute a durable multi-step agent task
+ */
+
+export const createAgentTaskBodyIdempotencyKeyMin = 8;
+export const createAgentTaskBodyIdempotencyKeyMax = 128;
+
+
+
+export const CreateAgentTaskBody = zod.object({
+  "message": zod.string().min(1),
+  "memory": zod.object({
+  "recentMessages": zod.array(zod.object({
+  "role": zod.enum(['user', 'assistant']),
+  "content": zod.string()
+})),
+  "relevantNotes": zod.array(zod.string()),
+  "preferences": zod.array(zod.string()),
+  "projects": zod.array(zod.string())
+}),
+  "idempotencyKey": zod.string().min(createAgentTaskBodyIdempotencyKeyMin).max(createAgentTaskBodyIdempotencyKeyMax)
+})
+
+export const CreateAgentTaskResponse = zod.object({
+  "planId": zod.string(),
+  "status": zod.enum(['PLANNING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'COMPLETED', 'FAILED', 'CANCELLED']),
+  "originalRequest": zod.string(),
+  "planVersion": zod.number(),
+  "currentStep": zod.number(),
+  "steps": zod.array(zod.object({
+  "id": zod.string(),
+  "sequence": zod.number(),
+  "toolName": zod.string(),
+  "status": zod.enum(['PENDING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'COMPLETED', 'FAILED', 'SKIPPED', 'CANCELLED']),
+  "attempt": zod.number(),
+  "result": zod.record(zod.string(), zod.unknown()).nullable(),
+  "error": zod.string().nullable(),
+  "actionId": zod.string().nullable(),
+  "startedAt": zod.coerce.date().nullable(),
+  "completedAt": zod.coerce.date().nullable()
+})),
+  "finalResult": zod.object({
+  "reply": zod.string(),
+  "intent": zod.enum(['travel_search', 'general', 'unclear']),
+  "toolResults": zod.array(zod.object({
+  "tool": zod.string(),
+  "label": zod.string(),
+  "status": zod.enum(['completed', 'demo', 'limited']),
+  "summary": zod.string(),
+  "data": zod.record(zod.string(), zod.unknown())
+})),
+  "memoryUsed": zod.number(),
+  "memoryPolicy": zod.string()
+}).nullable(),
+  "failureInfo": zod.record(zod.string(), zod.unknown()).nullable(),
+  "cancellationInfo": zod.record(zod.string(), zod.unknown()).nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "completedAt": zod.coerce.date().nullable()
+})
+
+
+/**
+ * @summary Get a durable task
+ */
+export const GetAgentTaskParams = zod.object({
+  "planId": zod.coerce.string()
+})
+
+export const GetAgentTaskResponse = zod.object({
+  "planId": zod.string(),
+  "status": zod.enum(['PLANNING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'COMPLETED', 'FAILED', 'CANCELLED']),
+  "originalRequest": zod.string(),
+  "planVersion": zod.number(),
+  "currentStep": zod.number(),
+  "steps": zod.array(zod.object({
+  "id": zod.string(),
+  "sequence": zod.number(),
+  "toolName": zod.string(),
+  "status": zod.enum(['PENDING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'COMPLETED', 'FAILED', 'SKIPPED', 'CANCELLED']),
+  "attempt": zod.number(),
+  "result": zod.record(zod.string(), zod.unknown()).nullable(),
+  "error": zod.string().nullable(),
+  "actionId": zod.string().nullable(),
+  "startedAt": zod.coerce.date().nullable(),
+  "completedAt": zod.coerce.date().nullable()
+})),
+  "finalResult": zod.object({
+  "reply": zod.string(),
+  "intent": zod.enum(['travel_search', 'general', 'unclear']),
+  "toolResults": zod.array(zod.object({
+  "tool": zod.string(),
+  "label": zod.string(),
+  "status": zod.enum(['completed', 'demo', 'limited']),
+  "summary": zod.string(),
+  "data": zod.record(zod.string(), zod.unknown())
+})),
+  "memoryUsed": zod.number(),
+  "memoryPolicy": zod.string()
+}).nullable(),
+  "failureInfo": zod.record(zod.string(), zod.unknown()).nullable(),
+  "cancellationInfo": zod.record(zod.string(), zod.unknown()).nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "completedAt": zod.coerce.date().nullable()
+})
+
+
+/**
+ * @summary Submit a Human Gateway decision for a waiting task
+ */
+export const DecideAgentTaskParams = zod.object({
+  "planId": zod.coerce.string()
+})
+
+export const decideAgentTaskBodyIdempotencyKeyMin = 8;
+export const decideAgentTaskBodyIdempotencyKeyMax = 128;
+
+export const decideAgentTaskBodyTtlMsMin = 1000;
+export const decideAgentTaskBodyTtlMsMax = 86400000;
+
+
+
+export const DecideAgentTaskBody = zod.object({
+  "decision": zod.enum(['APPROVE', 'REJECT', 'APPROVE_ONCE', 'APPROVE_FOR_TASK', 'DEFER', 'CANCEL']),
+  "idempotencyKey": zod.string().min(decideAgentTaskBodyIdempotencyKeyMin).max(decideAgentTaskBodyIdempotencyKeyMax),
+  "ttlMs": zod.number().min(decideAgentTaskBodyTtlMsMin).max(decideAgentTaskBodyTtlMsMax).optional()
+})
+
+export const DecideAgentTaskResponse = zod.object({
+  "planId": zod.string(),
+  "status": zod.enum(['PLANNING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'COMPLETED', 'FAILED', 'CANCELLED']),
+  "originalRequest": zod.string(),
+  "planVersion": zod.number(),
+  "currentStep": zod.number(),
+  "steps": zod.array(zod.object({
+  "id": zod.string(),
+  "sequence": zod.number(),
+  "toolName": zod.string(),
+  "status": zod.enum(['PENDING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'COMPLETED', 'FAILED', 'SKIPPED', 'CANCELLED']),
+  "attempt": zod.number(),
+  "result": zod.record(zod.string(), zod.unknown()).nullable(),
+  "error": zod.string().nullable(),
+  "actionId": zod.string().nullable(),
+  "startedAt": zod.coerce.date().nullable(),
+  "completedAt": zod.coerce.date().nullable()
+})),
+  "finalResult": zod.object({
+  "reply": zod.string(),
+  "intent": zod.enum(['travel_search', 'general', 'unclear']),
+  "toolResults": zod.array(zod.object({
+  "tool": zod.string(),
+  "label": zod.string(),
+  "status": zod.enum(['completed', 'demo', 'limited']),
+  "summary": zod.string(),
+  "data": zod.record(zod.string(), zod.unknown())
+})),
+  "memoryUsed": zod.number(),
+  "memoryPolicy": zod.string()
+}).nullable(),
+  "failureInfo": zod.record(zod.string(), zod.unknown()).nullable(),
+  "cancellationInfo": zod.record(zod.string(), zod.unknown()).nullable(),
+  "createdAt": zod.coerce.date(),
+  "updatedAt": zod.coerce.date(),
+  "completedAt": zod.coerce.date().nullable()
+})
+
+

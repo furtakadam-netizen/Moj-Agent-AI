@@ -1,5 +1,6 @@
 import app from "./app";
 import { logger } from "./lib/logger";
+import { recoverInFlightPlans } from "./modules/orchestrator/orchestrator";
 
 const rawPort = process.env["PORT"];
 
@@ -22,4 +23,7 @@ app.listen(port, (err) => {
   }
 
   logger.info({ port }, "Server listening");
+  void recoverInFlightPlans()
+    .then((summary) => logger.info(summary, "Durable plan recovery finished"))
+    .catch((err) => logger.error({ err }, "Durable plan recovery failed"));
 });

@@ -1,0 +1,136 @@
+import {
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { agentActions } from "./agent-runner";
+
+export const PLAN_STATUS = {
+  PLANNING: "PLANNING",
+  READY: "READY",
+  EXECUTING: "EXECUTING",
+  WAITING_HUMAN: "WAITING_HUMAN",
+  COMPLETED: "COMPLETED",
+  FAILED: "FAILED",
+  CANCELLED: "CANCELLED",
+} as const;
+
+export type PlanStatus = (typeof PLAN_STATUS)[keyof typeof PLAN_STATUS];
+
+export const PLAN_STEP_STATUS = {
+  PENDING: "PENDING",
+  READY: "READY",
+  EXECUTING: "EXECUTING",
+  WAITING_HUMAN: "WAITING_HUMAN",
+  COMPLETED: "COMPLETED",
+  FAILED: "FAILED",
+  SKIPPED: "SKIPPED",
+  CANCELLED: "CANCELLED",
+} as const;
+
+export type PlanStepStatus =
+  (typeof PLAN_STEP_STATUS)[keyof typeof PLAN_STEP_STATUS];
+
+export const PLAN_STEP_TYPE = {
+  TOOL: "tool",
+  SYNTHESIS: "synthesis",
+} as const;
+
+export type PlanStepType = (typeof PLAN_STEP_TYPE)[keyof typeof PLAN_STEP_TYPE];
+
+export const agentPlans = pgTable(
+  "agent_plans",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    ownerScope: text("owner_scope").notNull().default("anonymous"),
+    status: text("status").notNull().default(PLAN_STATUS.PLANNING),
+    originalRequest: text("original_request").notNull(),
+    memoryContext: jsonb("memory_context"),
+    planVersion: integer("plan_version").notNull().default(1),
+    currentStep: integer("current_step").notNull().default(0),
+    finalResult: jsonb("final_result"),
+    failureInfo: jsonb("failure_info"),
+    cancellationInfo: jsonb("cancellation_info"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("agent_plans_idempotency_key_uidx").on(table.idempotencyKey),
+    index("agent_plans_owner_scope_idx").on(table.ownerScope),
+    check(
+      "agent_plans_valid_status",
+      sql`${table.status} IN ('PLANNING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'COMPLETED', 'FAILED', 'CANCELLED')`,
+    ),
+    check(
+      "agent_plans_current_step_nonnegative",
+      sql`${table.currentStep} >= 0`,
+    ),
+  ],
+);
+
+export const agentPlanSteps = pgTable(
+  "agent_plan_steps",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    planId: uuid("plan_id")
+      .notNull()
+      .references(() => agentPlans.id, { onDelete: "cascade" }),
+    sequence: integer("sequence").notNull(),
+    stepType: text("step_type").notNull().default(PLAN_STEP_TYPE.TOOL),
+    toolName: text("tool_name").notNull(),
+    input: jsonb("input"),
+    dependencies: jsonb("dependencies").notNull().default([]),
+    status: text("status").notNull().default(PLAN_STEP_STATUS.PENDING),
+    attempt: integer("attempt").notNull().default(0),
+    result: jsonb("result"),
+    error: text("error"),
+    actionId: uuid("action_id").references(() => agentActions.id, {
+      onDelete: "set null",
+    }),
+    evidenceId: text("evidence_id"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("agent_plan_steps_plan_sequence_uidx").on(
+      table.planId,
+      table.sequence,
+    ),
+    index("agent_plan_steps_plan_id_idx").on(table.planId),
+    check(
+      "agent_plan_steps_valid_type",
+      sql`${table.stepType} IN ('tool', 'synthesis')`,
+    ),
+    check(
+      "agent_plan_steps_valid_status",
+      sql`${table.status} IN ('PENDING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'COMPLETED', 'FAILED', 'SKIPPED', 'CANCELLED')`,
+    ),
+    check(
+      "agent_plan_steps_sequence_positive",
+      sql`${table.sequence} >= 1`,
+    ),
+    check(
+      "agent_plan_steps_attempt_nonnegative",
+      sql`${table.attempt} >= 0`,
+    ),
+  ],
+);

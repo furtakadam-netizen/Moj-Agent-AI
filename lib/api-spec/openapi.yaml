@@ -87,7 +87,79 @@ paths:
                 $ref: "#/components/schemas/FlightSearchResponse"
         "400":
           description: Invalid flight search
+  /agent/tasks:
+    post:
+      operationId: createAgentTask
+      tags: [agent]
+      summary: Create and execute a durable multi-step agent task
+      description: Plans and executes a task through the registered tool gateway
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentTaskInput"
+      responses:
+        "200":
+          description: Current durable task state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentTaskResponse"
+        "400":
+          description: Invalid task
+        "409":
+          description: An action is still executing
+  /agent/tasks/{planId}:
+    get:
+      operationId: getAgentTask
+      tags: [agent]
+      summary: Get a durable task
+      parameters:
+        - $ref: "#/components/parameters/PlanId"
+      responses:
+        "200":
+          description: Durable task
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentTaskResponse"
+        "404":
+          description: Task not found
+  /agent/tasks/{planId}/decision:
+    post:
+      operationId: decideAgentTask
+      tags: [agent]
+      summary: Submit a Human Gateway decision for a waiting task
+      parameters:
+        - $ref: "#/components/parameters/PlanId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentTaskDecisionInput"
+      responses:
+        "200":
+          description: Task after the decision
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentTaskResponse"
+        "400":
+          description: Invalid decision
+        "404":
+          description: Task or waiting action not found
+        "409":
+          description: Decision cannot be applied
 components:
+  parameters:
+    PlanId:
+      name: planId
+      in: path
+      required: true
+      schema:
+        type: string
   schemas:
     HealthStatus:
       type: object
@@ -263,4 +335,98 @@ components:
         query:
           $ref: "#/components/schemas/FlightSearchInput"
       required: [offers, source, searchedAt, query]
+    AgentTaskInput:
+      type: object
+      properties:
+        message:
+          type: string
+          minLength: 1
+        memory:
+          $ref: "#/components/schemas/MemoryContext"
+        idempotencyKey:
+          type: string
+          minLength: 8
+          maxLength: 128
+      required: [message, memory, idempotencyKey]
+    AgentTaskStep:
+      type: object
+      properties:
+        id:
+          type: string
+        sequence:
+          type: number
+        toolName:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, READY, EXECUTING, WAITING_HUMAN, COMPLETED, FAILED, SKIPPED, CANCELLED]
+        attempt:
+          type: number
+        result:
+          type: [object, "null"]
+          additionalProperties: true
+        error:
+          type: [string, "null"]
+        actionId:
+          type: [string, "null"]
+        startedAt:
+          type: [string, "null"]
+          format: date-time
+        completedAt:
+          type: [string, "null"]
+          format: date-time
+      required: [id, sequence, toolName, status, attempt, result, error, actionId, startedAt, completedAt]
+    AgentTaskResponse:
+      type: object
+      properties:
+        planId:
+          type: string
+        status:
+          type: string
+          enum: [PLANNING, READY, EXECUTING, WAITING_HUMAN, COMPLETED, FAILED, CANCELLED]
+        originalRequest:
+          type: string
+        planVersion:
+          type: number
+        currentStep:
+          type: number
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentTaskStep"
+        finalResult:
+          allOf:
+            - $ref: "#/components/schemas/AgentMessageResponse"
+          nullable: true
+        failureInfo:
+          type: [object, "null"]
+          additionalProperties: true
+        cancellationInfo:
+          type: [object, "null"]
+          additionalProperties: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: [string, "null"]
+          format: date-time
+      required: [planId, status, originalRequest, planVersion, currentStep, steps, finalResult, failureInfo, cancellationInfo, createdAt, updatedAt, completedAt]
+    AgentTaskDecisionInput:
+      type: object
+      properties:
+        decision:
+          type: string
+          enum: [APPROVE, REJECT, APPROVE_ONCE, APPROVE_FOR_TASK, DEFER, CANCEL]
+        idempotencyKey:
+          type: string
+          minLength: 8
+          maxLength: 128
+        ttlMs:
+          type: number
+          minimum: 1000
+          maximum: 86400000
+      required: [decision, idempotencyKey]
 

@@ -102,7 +102,7 @@ function parseDate(message: string): Date | undefined {
 
 export function parseFlightRequest(message: string): FlightSearchInput | undefined {
   const route = message.match(
-    /\b(?:z|od)\s+([A-Za-zĄąĆćĘęŁłŃńÓóŚśŹźŻż ]+?)\s+(?:do|->|–|-)\s+([A-Za-zĄąĆćĘęŁłŃńÓóŚśŹźŻż ]+?)(?=\s+\d{1,2}[./-]|\s+20\d{2}[-/.]|\s+(?:w|dnia|na|dla)\b|[,.!?]|$)/i,
+    /\b(?:z|od)\s+([A-Za-zĄąĆćĘęŁłŃńÓóŚśŹźŻż ]+?)\s+(?:do|->|–|-)\s+([A-Za-zĄąĆćĘęŁłŃńÓóŚśŹźŻż ]+?)(?=\s+\d{1,2}[./-]|\s+\d{1,2}\s+|\s+20\d{2}[-/.]|\s+(?:w|dnia|na|dla)\b|[,.!?]|$)/i,
   );
   const fallbackRoute = message.match(
     /\b([A-Za-zĄąĆćĘęŁłŃńÓóŚśŹźŻż]{3})\s*(?:-|–|->)\s*([A-Za-zĄąĆćĘęŁłŃńÓóŚśŹźŻż]{3})\b/i,

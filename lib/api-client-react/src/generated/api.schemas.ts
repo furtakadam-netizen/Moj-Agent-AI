@@ -164,3 +164,118 @@ export interface FlightSearchResponse {
   query: FlightSearchInput;
 }
 
+export interface AgentTaskInput {
+  /** @minLength 1 */
+  message: string;
+  memory: MemoryContext;
+  /**
+     * @minLength 8
+     * @maxLength 128
+     */
+  idempotencyKey: string;
+}
+
+export type AgentTaskStepStatus = typeof AgentTaskStepStatus[keyof typeof AgentTaskStepStatus];
+
+
+export const AgentTaskStepStatus = {
+  PENDING: 'PENDING',
+  READY: 'READY',
+  EXECUTING: 'EXECUTING',
+  WAITING_HUMAN: 'WAITING_HUMAN',
+  COMPLETED: 'COMPLETED',
+  FAILED: 'FAILED',
+  SKIPPED: 'SKIPPED',
+  CANCELLED: 'CANCELLED',
+} as const;
+
+/**
+ * @nullable
+ */
+export type AgentTaskStepResult = { [key: string]: unknown } | null;
+
+export interface AgentTaskStep {
+  id: string;
+  sequence: number;
+  toolName: string;
+  status: AgentTaskStepStatus;
+  attempt: number;
+  /** @nullable */
+  result: AgentTaskStepResult;
+  /** @nullable */
+  error: string | null;
+  /** @nullable */
+  actionId: string | null;
+  /** @nullable */
+  startedAt: string | null;
+  /** @nullable */
+  completedAt: string | null;
+}
+
+export type AgentTaskResponseStatus = typeof AgentTaskResponseStatus[keyof typeof AgentTaskResponseStatus];
+
+
+export const AgentTaskResponseStatus = {
+  PLANNING: 'PLANNING',
+  READY: 'READY',
+  EXECUTING: 'EXECUTING',
+  WAITING_HUMAN: 'WAITING_HUMAN',
+  COMPLETED: 'COMPLETED',
+  FAILED: 'FAILED',
+  CANCELLED: 'CANCELLED',
+} as const;
+
+/**
+ * @nullable
+ */
+export type AgentTaskResponseFailureInfo = { [key: string]: unknown } | null;
+
+/**
+ * @nullable
+ */
+export type AgentTaskResponseCancellationInfo = { [key: string]: unknown } | null;
+
+export interface AgentTaskResponse {
+  planId: string;
+  status: AgentTaskResponseStatus;
+  originalRequest: string;
+  planVersion: number;
+  currentStep: number;
+  steps: AgentTaskStep[];
+  finalResult: AgentMessageResponse | null;
+  /** @nullable */
+  failureInfo: AgentTaskResponseFailureInfo;
+  /** @nullable */
+  cancellationInfo: AgentTaskResponseCancellationInfo;
+  createdAt: string;
+  updatedAt: string;
+  /** @nullable */
+  completedAt: string | null;
+}
+
+export type AgentTaskDecisionInputDecision = typeof AgentTaskDecisionInputDecision[keyof typeof AgentTaskDecisionInputDecision];
+
+
+export const AgentTaskDecisionInputDecision = {
+  APPROVE: 'APPROVE',
+  REJECT: 'REJECT',
+  APPROVE_ONCE: 'APPROVE_ONCE',
+  APPROVE_FOR_TASK: 'APPROVE_FOR_TASK',
+  DEFER: 'DEFER',
+  CANCEL: 'CANCEL',
+} as const;
+
+export interface AgentTaskDecisionInput {
+  decision: AgentTaskDecisionInputDecision;
+  /**
+     * @minLength 8
+     * @maxLength 128
+     */
+  idempotencyKey: string;
+  /**
+     * @minimum 1000
+     * @maximum 86400000
+     */
+  ttlMs?: number;
+}
+
