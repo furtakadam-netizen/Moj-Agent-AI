@@ -1,8 +1,8 @@
-import { createHash } from "node:crypto";
 import {
   SendAgentMessageResponse,
   type AgentMessageResponse,
 } from "@workspace/api-zod";
+import { canonicalDigest } from "../../lib/canonical-json";
 import type { EvidenceVerifier } from "../runner/persistent-runner";
 
 export interface AgentMessageEvidence {
@@ -11,8 +11,7 @@ export interface AgentMessageEvidence {
   outputHash: string;
 }
 
-const digestResult = (result: AgentMessageResponse) =>
-  createHash("sha256").update(JSON.stringify(result)).digest("hex");
+const digestResult = (result: AgentMessageResponse) => canonicalDigest(result);
 
 export const agentMessageVerifier: EvidenceVerifier<
   AgentMessageResponse,

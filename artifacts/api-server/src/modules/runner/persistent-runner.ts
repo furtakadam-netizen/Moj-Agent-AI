@@ -6,6 +6,7 @@ import {
   randomUUID,
   timingSafeEqual,
 } from "node:crypto";
+import { canonicalDigest, canonicalJson } from "../../lib/canonical-json";
 
 const LEASE_MS = 5 * 60_000;
 const WAIT_MS = 50;
@@ -47,6 +48,7 @@ export interface ActionEvidence<E> {
   outputHash: string;
   verificationStatus: "verified" | "failed";
   proof: E;
+  digestAlgorithm: "canonical-json-sha256-v1";
   integrity: {
     algorithm: "hmac-sha256";
     keyId: "session-secret:v1";
@@ -60,27 +62,13 @@ interface InputBindingEvidence {
   expiredLeasePolicy: "abort" | "idempotent-takeover";
   status: "pending";
   verificationStatus: "not_run";
+  digestAlgorithm: "canonical-json-sha256-v1";
 }
 
-const digest = (value: unknown) =>
-  createHash("sha256").update(JSON.stringify(value ?? null)).digest("hex");
-
-const canonicalizeJson = (value: unknown): string => {
-  if (value === null || typeof value !== "object") {
-    return JSON.stringify(value ?? null);
-  }
-  if (Array.isArray(value)) {
-    return `[${value.map(canonicalizeJson).join(",")}]`;
-  }
-  const object = value as Record<string, unknown>;
-  return `{${Object.keys(object)
-    .sort()
-    .map((key) => `${JSON.stringify(key)}:${canonicalizeJson(object[key])}`)
-    .join(",")}}`;
-};
-
-const canonicalize = (value: unknown) =>
-  canonicalizeJson(JSON.parse(JSON.stringify(value ?? null)) as unknown);
+const legacyDigest = (value: unknown) =>
+  createHash("sha256")
+    .update(JSON.stringify(value ?? null))
+    .digest("hex");
 
 const evidenceIntegrityKey = () => {
   const secret = process.env.SESSION_SECRET;
@@ -96,7 +84,7 @@ const evidenceIntegrityKey = () => {
 
 const evidenceMac = (value: unknown) =>
   createHmac("sha256", evidenceIntegrityKey())
-    .update(canonicalize(value))
+    .update(canonicalJson(value))
     .digest("hex");
 
 const integrityPayload = (
@@ -178,6 +166,16 @@ const boundExpiredLeasePolicy = (value: unknown) => {
     : undefined;
 };
 
+const boundDigestAlgorithm = (value: unknown) => {
+  if (value === null || typeof value !== "object") {
+    return "legacy-json-stringify";
+  }
+  return (value as Partial<InputBindingEvidence>).digestAlgorithm ===
+    "canonical-json-sha256-v1"
+    ? "canonical-json-sha256-v1"
+    : "legacy-json-stringify";
+};
+
 const isVerifiedEvidence = (
   value: unknown,
   actionName: string,
@@ -200,7 +198,10 @@ const isVerifiedEvidence = (
     evidence.status === "completed" &&
     evidence.inputHash === inputHash &&
     evidence.expiredLeasePolicy === expiredLeasePolicy &&
-    evidence.outputHash === digest(result) &&
+    evidence.outputHash ===
+      (evidence.digestAlgorithm === "canonical-json-sha256-v1"
+        ? canonicalDigest(result)
+        : legacyDigest(result)) &&
     evidence.verificationStatus === "verified" &&
     evidence.proof !== undefined &&
     hasValidIntegrity(identity, result, evidence as ActionEvidence<unknown>)
@@ -288,7 +289,7 @@ export async function runPersistentAction<T, E, I = undefined>(
   if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
     throw new Error("maxAttempts must be a positive integer");
   }
-  const inputHash = digest(options.initialInput);
+  const inputHash = canonicalDigest(options.initialInput);
   const [insertedTask] = await db
     .insert(agentTasks)
     .values({ idempotencyKey })
@@ -321,6 +322,7 @@ export async function runPersistentAction<T, E, I = undefined>(
         expiredLeasePolicy,
         status: "pending",
         verificationStatus: "not_run",
+        digestAlgorithm: "canonical-json-sha256-v1",
       } satisfies InputBindingEvidence,
     })
     .onConflictDoNothing({ target: agentActions.idempotencyKey });
@@ -330,10 +332,15 @@ export async function runPersistentAction<T, E, I = undefined>(
     .from(agentActions)
     .where(eq(agentActions.idempotencyKey, idempotencyKey))
     .limit(1);
+  const expectedBoundInputHash =
+    boundAction &&
+    boundDigestAlgorithm(boundAction.evidence) === "legacy-json-stringify"
+      ? legacyDigest(options.initialInput)
+      : inputHash;
   if (
     !boundAction ||
     boundAction.name !== actionName ||
-    boundInputHash(boundAction.evidence) !== inputHash ||
+    boundInputHash(boundAction.evidence) !== expectedBoundInputHash ||
     boundExpiredLeasePolicy(boundAction.evidence) !== expiredLeasePolicy
   ) {
     throw new IdempotencyConflictError();
@@ -492,9 +499,10 @@ export async function runPersistentAction<T, E, I = undefined>(
             status: verification.valid ? "completed" : "failed",
             inputHash,
             expiredLeasePolicy,
-            outputHash: digest(result),
+            outputHash: canonicalDigest(result),
             verificationStatus: verification.valid ? "verified" : "failed",
             proof,
+            digestAlgorithm: "canonical-json-sha256-v1",
           },
         );
         if (!verification.valid) {

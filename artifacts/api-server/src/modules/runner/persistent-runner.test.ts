@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -11,6 +11,9 @@ import {
   humanActionDecisions,
 } from "@workspace/db";
 import { eq } from "drizzle-orm";
+import type { AgentMessageResponse } from "@workspace/api-zod";
+import { canonicalDigest, canonicalJson } from "../../lib/canonical-json";
+import { agentMessageVerifier } from "../verification/agent-message-verifier";
 import {
   executeAgentMessageAction,
   PolicyBypassError,
@@ -31,8 +34,7 @@ import {
 } from "./persistent-runner";
 
 const keys: string[] = [];
-const hash = (value: unknown) =>
-  createHash("sha256").update(JSON.stringify(value ?? null)).digest("hex");
+const hash = (value: unknown) => canonicalDigest(value);
 const verifier: EvidenceVerifier<{ value: string }, { digest: string }> = {
   capture: (result) => ({ digest: result.value }),
   verify: (result, evidence) => ({
@@ -40,6 +42,48 @@ const verifier: EvidenceVerifier<{ value: string }, { digest: string }> = {
     reason: "digest mismatch",
   }),
 };
+
+test("canonical digest ignores object key order", () => {
+  assert.equal(
+    canonicalDigest({ first: 1, second: 2 }),
+    canonicalDigest({ second: 2, first: 1 }),
+  );
+  assert.equal(
+    canonicalJson({ first: 1, second: 2 }),
+    '{"first":1,"second":2}',
+  );
+});
+
+test("canonical digest ignores nested object key order but not array order", () => {
+  const left = {
+    outer: { first: 1, second: { alpha: true, beta: null } },
+    values: ["one", "two"],
+  };
+  const reordered = {
+    values: ["one", "two"],
+    outer: { second: { beta: null, alpha: true }, first: 1 },
+  };
+  assert.equal(canonicalDigest(left), canonicalDigest(reordered));
+  assert.notEqual(
+    canonicalDigest(left),
+    canonicalDigest({ ...reordered, values: ["two", "one"] }),
+  );
+});
+
+test("canonical digest normalizes Date through the JSON contract", () => {
+  const date = new Date("2026-09-04T00:00:00.000Z");
+  assert.equal(
+    canonicalDigest({ occurredAt: date }),
+    canonicalDigest({ occurredAt: "2026-09-04T00:00:00.000Z" }),
+  );
+});
+
+test("canonical digest changes when a value changes", () => {
+  assert.notEqual(
+    canonicalDigest({ stable: true, value: 1 }),
+    canonicalDigest({ stable: true, value: 2 }),
+  );
+});
 
 async function createActionAwaitingHuman(key: string) {
   keys.push(key);
@@ -149,6 +193,7 @@ test("executes once and replays the persisted result", async () => {
     outputHash: hash({ value: "stored" }),
     verificationStatus: "verified",
     proof: { digest: "stored" },
+    digestAlgorithm: "canonical-json-sha256-v1",
     integrity: {
       algorithm: "hmac-sha256",
       keyId: "session-secret:v1",
@@ -192,6 +237,87 @@ test("replays when the idempotency key and payload are identical", async () => {
   assert.equal(first.replayed, false);
   assert.equal(replay.replayed, true);
   assert.deepEqual(replay.result, first.result);
+});
+
+test("replays the same semantic payload when object keys are reordered", async () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+  const firstInput = {
+    message: "same",
+    memory: { preferences: ["quiet"], projects: ["one"] },
+  };
+  const reorderedInput = {
+    memory: { projects: ["one"], preferences: ["quiet"] },
+    message: "same",
+  };
+  let executions = 0;
+  const execute = async () => {
+    executions += 1;
+    return { value: "stored" };
+  };
+
+  const first = await runPersistentAction(
+    key,
+    "test.action",
+    execute,
+    verifier,
+    { initialInput: firstInput },
+  );
+  const replay = await runPersistentAction(
+    key,
+    "test.action",
+    execute,
+    verifier,
+    { initialInput: reorderedInput },
+  );
+
+  assert.equal(executions, 1);
+  assert.equal(first.replayed, false);
+  assert.equal(replay.replayed, true);
+});
+
+test("AgentMessageResponse remains verifiable after PostgreSQL JSONB round-trip", async () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+  const response: AgentMessageResponse = {
+    reply: "Gotowe",
+    intent: "general",
+    toolResults: [
+      {
+        tool: "notes",
+        label: "Notatki",
+        status: "completed",
+        summary: "Zapisano",
+        data: { nested: { second: 2, first: 1 }, values: ["a", "b"] },
+      },
+    ],
+    memoryUsed: 2,
+    memoryPolicy: "Użyto wybranego kontekstu",
+  };
+
+  await runPersistentAction(
+    key,
+    "test.agent-message",
+    async () => response,
+    agentMessageVerifier,
+  );
+  const [action] = await db
+    .select()
+    .from(agentActions)
+    .where(eq(agentActions.idempotencyKey, key));
+  assert.ok(action);
+  const persisted = action.result as AgentMessageResponse;
+  const evidence = action.evidence as {
+    outputHash: string;
+    proof: unknown;
+  };
+
+  assert.equal(canonicalDigest(response), canonicalDigest(persisted));
+  assert.equal(evidence.outputHash, canonicalDigest(persisted));
+  assert.deepEqual(
+    agentMessageVerifier.verify(persisted, evidence.proof as never),
+    { valid: true },
+  );
 });
 
 test("rejects the same idempotency key when the payload changes", async () => {
@@ -604,6 +730,7 @@ test("verification failure stores evidence and marks the action failed", async (
     outputHash: hash({ value: "unverified" }),
     verificationStatus: "failed",
     proof: { observed: "unverified" },
+    digestAlgorithm: "canonical-json-sha256-v1",
     integrity: {
       algorithm: "hmac-sha256",
       keyId: "session-secret:v1",
@@ -1528,6 +1655,36 @@ test("a fresh process replays only the persisted verified result after restart",
   assert.deepEqual(JSON.parse(second.stdout.trim()), {
     replayed: true,
     result: { value: "before-restart" },
+  });
+});
+
+test("a fresh process replays a multi-field JSONB result with a Date", () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+  const helper = join(process.cwd(), "node_modules/.cache/restart-helper.cjs");
+
+  const first = spawnSync(process.execPath, [helper, key, "multi"], {
+    encoding: "utf8",
+    env: process.env,
+  });
+  assert.equal(first.status, 0, first.stderr);
+  const firstPayload = JSON.parse(first.stdout.trim());
+  assert.equal(firstPayload.replayed, false);
+  assert.equal(firstPayload.result.value, "before-restart");
+  assert.equal(firstPayload.result.occurredAt, "2026-09-04T00:00:00.000Z");
+
+  const second = spawnSync(process.execPath, [helper, key, "multi-replay"], {
+    encoding: "utf8",
+    env: process.env,
+  });
+  assert.equal(second.status, 0, second.stderr);
+  const secondPayload = JSON.parse(second.stdout.trim());
+  assert.equal(secondPayload.replayed, true);
+  assert.deepEqual(secondPayload.result, {
+    value: "before-restart",
+    nested: { z: 3, a: 1 },
+    items: ["one", "two"],
+    occurredAt: "2026-09-04T00:00:00.000Z",
   });
 });
 
