@@ -36,6 +36,7 @@ import {
   TaskNotFoundError,
   TaskStateConflictError,
 } from "../modules/orchestrator/orchestrator";
+import { LOCAL_CAPABILITIES } from "../modules/local/capabilities";
 
 const router: IRouter = Router();
 
@@ -44,17 +45,7 @@ router.get("/agent/status", (_req, res) => {
     name: "Mój Agent AI",
     state: "ready",
     privacy: "Pamięć użytkownika pozostaje na urządzeniu",
-    capabilities: [
-      "Rozumienie poleceń po polsku",
-      "Selektywne używanie pamięci lokalnej",
-      "Wyszukiwanie ofert lotniczych",
-      "Wyszukiwanie noclegów",
-      "Wyszukiwanie transportu lokalnego",
-      "Wyszukiwanie informacji w realnym internecie",
-      "Czytanie treści publicznych stron",
-      "Bezpieczne akcje na zarejestrowanym urządzeniu lokalnym",
-      "Modułowa architektura narzędzi",
-    ],
+    capabilities: [...LOCAL_CAPABILITIES],
     tools: [
       { id: "flights.search", label: "Loty", state: "ready" },
       { id: "hotels.search", label: "Hotele", state: "ready" },

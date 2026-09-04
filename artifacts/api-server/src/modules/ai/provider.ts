@@ -4,7 +4,10 @@ import type {
 } from "@workspace/api-zod";
 import { parseTripRequest } from "../travel/parser";
 import { listRegisteredTools } from "../tools/tool-registry";
-import { isWebResearchRequest } from "../orchestrator/planner";
+import {
+  isWebResearchRequest,
+  toWebSearchQuery,
+} from "../orchestrator/planner";
 
 export type ModelDecision =
   | {
@@ -296,7 +299,10 @@ const deterministicDecision = (
     return {
       decision: "tool_call",
       tool: "web.search",
-      input: { query: context.originalRequest, maxResults: 8 },
+      input: {
+        query: toWebSearchQuery(context.originalRequest),
+        maxResults: 8,
+      },
       reason: "Aktualne informacje, ceny i źródła wymagają wyszukania w internecie.",
       next: "continue",
     };

@@ -26,6 +26,14 @@ export interface PlanDraft {
   steps: PlanStepDraft[];
 }
 
+const MAX_WEB_SEARCH_QUERY_LENGTH = 200;
+
+export function toWebSearchQuery(request: string): string {
+  const normalized = request.trim();
+  if (normalized.length <= MAX_WEB_SEARCH_QUERY_LENGTH) return normalized;
+  return `${normalized.slice(0, MAX_WEB_SEARCH_QUERY_LENGTH - 3)}...`;
+}
+
 export function isWebResearchRequest(request: string): boolean {
   const asksToResearch =
     /\b(znajd\w*|znalezien\w*|wyszuk\w*|sprawdz\w*|porówn\w*|research|find|search|compare|look up)\b/i.test(
@@ -79,7 +87,7 @@ export function createPlanDraft(
           toolName: "web.search",
           input: {
             kind: "literal",
-            value: { query: originalRequest, maxResults: 8 },
+            value: { query: toWebSearchQuery(originalRequest), maxResults: 8 },
           },
           dependencies: [],
         },
