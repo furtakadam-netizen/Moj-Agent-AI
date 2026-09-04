@@ -313,7 +313,61 @@ type ResearchSlotDefinition = {
   queryTerms: string[];
   requestPattern?: RegExp;
   evidencePattern: RegExp;
+  market?: MarketDefinition;
 };
+
+type MarketDefinition = {
+  key: string;
+  label: string;
+  shortCode: string;
+  queryTerms: string[];
+  requestPattern: RegExp;
+  evidencePattern: RegExp;
+};
+
+const PRICE_EVIDENCE_PATTERN =
+  /\b(cen\w*|koszt\w*|price\w*|pricing|cost|promoc\w*|eur|euro|pln|usd|zł|zl)\b|(?:€|\$|£)\s?\d|\d[\d\s.,]{0,12}\s?(?:€|\$|£|eur|euro|pln|usd|zł|zl)\b/i;
+const AVAILABILITY_EVIDENCE_PATTERN =
+  /\b(dostęp\w*|availability|available|ofert\w*|offer\w*|plan\w*|in stock|stock|na stanie|wysył\w*|delivery|kup\w*|order\w*)\b/i;
+
+const MARKET_DEFINITIONS: MarketDefinition[] = [
+  {
+    key: "poland",
+    label: "Poland",
+    shortCode: "PL",
+    queryTerms: ["Poland", "Polish"],
+    requestPattern: /\b(polsk\w*|poland|polish|pln|pl)\b/i,
+    evidencePattern:
+      /\b(polsk\w*|poland|polish|pln)\b|(?:^|[./-])pl(?:[./-]|$)/i,
+  },
+  {
+    key: "netherlands",
+    label: "Netherlands",
+    shortCode: "NL",
+    queryTerms: ["Netherlands", "Dutch"],
+    requestPattern: /\b(holandi\w*|netherlands|dutch|nederland\w*|nl)\b/i,
+    evidencePattern:
+      /\b(holandi\w*|netherlands|dutch|nederland\w*)\b|(?:^|[./-])nl(?:[./-]|$)/i,
+  },
+  {
+    key: "germany",
+    label: "Germany",
+    shortCode: "DE",
+    queryTerms: ["Germany", "German"],
+    requestPattern: /\b(niemc\w*|germany|german|de)\b/i,
+    evidencePattern:
+      /\b(niemc\w*|germany|german)\b|(?:^|[./-])de(?:[./-]|$)/i,
+  },
+  {
+    key: "france",
+    label: "France",
+    shortCode: "FR",
+    queryTerms: ["France", "French"],
+    requestPattern: /\b(franc\w*|france|french|fr)\b/i,
+    evidencePattern:
+      /\b(franc\w*|france|french)\b|(?:^|[./-])fr(?:[./-]|$)/i,
+  },
+];
 
 const RESEARCH_FOCUSES: ResearchSlotDefinition[] = [
   {
@@ -331,7 +385,7 @@ const RESEARCH_FOCUSES: ResearchSlotDefinition[] = [
     kind: "EVIDENCE_REQUIREMENT",
     queryTerms: ["price", "pricing"],
     requestPattern: /\b(cen\w*|koszt\w*|price\w*|pricing|cost\w*)\b/i,
-    evidencePattern: /\b(cen\w*|koszt\w*|price\w*|pricing|cost\w*|\$|€|eur)\b/i,
+    evidencePattern: PRICE_EVIDENCE_PATTERN,
   },
   {
     id: "availability",
@@ -339,7 +393,7 @@ const RESEARCH_FOCUSES: ResearchSlotDefinition[] = [
     kind: "EVIDENCE_REQUIREMENT",
     queryTerms: ["availability", "available"],
     requestPattern: /\b(dostęp\w*|availability|available|ofert\w*|offer\w*)\b/i,
-    evidencePattern: /\b(dostęp\w*|availability|available|ofert\w*|offer\w*|plan\w*)\b/i,
+    evidencePattern: AVAILABILITY_EVIDENCE_PATTERN,
   },
   {
     id: "location",
@@ -375,40 +429,36 @@ const RESEARCH_FOCUSES: ResearchSlotDefinition[] = [
   },
 ];
 
-const MARKET_SLOTS: ResearchSlotDefinition[] = [
-  {
-    id: "market:poland",
-    requirement: "market/country: Poland",
-    kind: "EVIDENCE_REQUIREMENT",
-    queryTerms: ["Poland", "Polish"],
-    requestPattern: /\b(polsk\w*|poland)\b/i,
-    evidencePattern: /\b(polsk\w*|poland|polish)\b/i,
-  },
-  {
-    id: "market:netherlands",
-    requirement: "market/country: Netherlands",
-    kind: "EVIDENCE_REQUIREMENT",
-    queryTerms: ["Netherlands", "Dutch"],
-    requestPattern: /\b(holandi\w*|netherlands|dutch)\b/i,
-    evidencePattern: /\b(holandi\w*|netherlands|dutch)\b/i,
-  },
-  {
-    id: "market:germany",
-    requirement: "market/country: Germany",
-    kind: "EVIDENCE_REQUIREMENT",
-    queryTerms: ["Germany", "German"],
-    requestPattern: /\b(niemc\w*|germany|german)\b/i,
-    evidencePattern: /\b(niemc\w*|germany|german)\b/i,
-  },
-  {
-    id: "market:france",
-    requirement: "market/country: France",
-    kind: "EVIDENCE_REQUIREMENT",
-    queryTerms: ["France", "French"],
-    requestPattern: /\b(franc\w*|france|french)\b/i,
-    evidencePattern: /\b(franc\w*|france|french)\b/i,
-  },
-];
+const MARKET_SLOTS: ResearchSlotDefinition[] = MARKET_DEFINITIONS.map((market) => ({
+  id: `location:${market.key}`,
+  requirement: `market/country: ${market.label}`,
+  kind: "EVIDENCE_REQUIREMENT",
+  queryTerms: market.queryTerms,
+  requestPattern: market.requestPattern,
+  evidencePattern: market.evidencePattern,
+  market,
+}));
+
+const MARKET_DETAIL_SLOTS: ResearchSlotDefinition[] = MARKET_DEFINITIONS.flatMap(
+  (market) => [
+    {
+      id: `pricing:${market.key}`,
+      requirement: `price@${market.shortCode}`,
+      kind: "EVIDENCE_REQUIREMENT" as const,
+      queryTerms: ["price", "pricing", ...market.queryTerms],
+      evidencePattern: PRICE_EVIDENCE_PATTERN,
+      market,
+    },
+    {
+      id: `availability:${market.key}`,
+      requirement: `availability@${market.shortCode}`,
+      kind: "EVIDENCE_REQUIREMENT" as const,
+      queryTerms: ["availability", "available", ...market.queryTerms],
+      evidencePattern: AVAILABILITY_EVIDENCE_PATTERN,
+      market,
+    },
+  ],
+);
 
 const SOURCES_SLOT: ResearchSlotDefinition = {
   id: "sources",

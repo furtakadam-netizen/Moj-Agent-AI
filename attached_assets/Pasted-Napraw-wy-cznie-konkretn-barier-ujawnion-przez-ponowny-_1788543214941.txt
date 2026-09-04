@@ -1,0 +1,237 @@
+Napraw wyłącznie konkretną barierę ujawnioną przez ponowny realny test Samsunga.
+
+Nie wykonuj szerokiego audytu.
+
+Rzeczywisty wynik testu
+
+Po ostatniej poprawce agent wykonał:
+
+web.search
+→ web.fetch
+→ web.search
+→ web.fetch
+→ web.search
+→ web.fetch
+
+Czyli:
+
+* 3 × web.search
+* 3 × web.fetch
+
+Iterative Research działa — agent nie zatrzymał się po pierwszym fetchu.
+
+Końcowy ResearchState:
+
+PARTIAL_RESEARCH_RESULT
+reason=stagnation
+
+CONFIRMED:
+
+* comparison
+* availability
+* sources
+
+PARTIAL:
+
+* pricing
+* location
+
+MISSING:
+
+* none
+
+recommendation nie występuje już jako brakujący research slot, więc poprzednia poprawka EVIDENCE_REQUIREMENT vs DERIVED_OUTPUT zadziałała.
+
+NOWY KONKRETNY PROBLEM
+
+Agent zatrzymał się przez stagnację, ponieważ:
+
+* pricing pozostało PARTIAL
+* location pozostało PARTIAL
+
+mimo wykonania 3 realnych searchy i 3 realnych fetchy.
+
+Cel użytkownika jawnie wymagał:
+
+* aktualnych cen w Holandii;
+* aktualnych cen w Polsce;
+* rzeczywistej dostępności w obu krajach;
+* opcjonalnie lepszej oferty w innym kraju UE.
+
+Nie zwiększaj budżetu i nie osłabiaj stagnation detection, dopóki nie ustalisz konkretnej przyczyny.
+
+ZADANIE
+
+Przeanalizuj obecną implementację aktualizacji slotów pricing i location w kontekście dokładnie takiego researchu.
+
+Ustal:
+
+1. dlaczego pricing pozostało PARTIAL;
+2. dlaczego location pozostało PARTIAL;
+3. jakie warunki obecnie są wymagane do:
+    * pricing → CONFIRMED
+    * location → CONFIRMED;
+4. czy warunki opierają się na zbyt literalnych keywordach zamiast rzeczywistych danych;
+5. czy system rozumie osobno wymagania:
+    * price@NL
+    * price@PL
+    * availability@NL
+    * availability@PL;
+6. czy jeden ogólny location slot powoduje utratę informacji o tym, którego rynku nadal brakuje;
+7. jakie query zostały wygenerowane dla brakujących rynków i czy rzeczywiście próbowały uzupełnić konkretnie PL albo NL.
+
+WAŻNA ZASADA
+
+Jeżeli użytkownik jawnie wymaga kilku rynków, nie traktuj:
+
+location = PARTIAL
+
+jako jednego nieokreślonego problemu.
+
+Minimalnie system musi wiedzieć, czego konkretnie brakuje.
+
+Przykład:
+
+price@NL = CONFIRMED
+price@PL = MISSING
+
+powinno prowadzić do researchu dotyczącego ceny w Polsce, a nie do kolejnego ogólnego wyszukiwania.
+
+Analogicznie:
+
+availability@NL
+availability@PL
+
+Nie buduj pełnej ontologii ani nowego frameworka.
+
+Jeżeli obecny ResearchState można minimalnie rozszerzyć o wymiar rynku/kraju, zrób to w istniejącym mechanizmie.
+
+PRICING
+
+Nie wymagaj wyłącznie literalnego słowa price.
+
+Jeżeli realny web.fetch zawiera jednoznacznie powiązane z produktem dane cenowe, np.:
+
+* symbol waluty;
+* EUR / PLN;
+* kwotę;
+* cenę promocyjną;
+* cenę produktu w ofercie;
+
+może to stanowić evidence dla pricing.
+
+Nie twórz jednak ciężkiego parsera cen ani nowego subsystemu.
+
+LOCATION / MARKET
+
+Nie wymagaj wyłącznie literalnych nazw kraju w treści strony, jeśli rynek można wiarygodnie określić z kontekstu evidence, np.:
+
+* domeny/marketplace;
+* URL;
+* query, które doprowadziło do wyniku;
+* języka/oznaczenia rynku strony;
+* istniejących metadanych search/fetch.
+
+Nie hardkoduj Samsunga ani konkretnych sklepów.
+
+Możesz natomiast obsługiwać ogólną reprezentację jawnie wymaganych rynków/krajów.
+
+QUERY GENERATION
+
+Jeżeli konkretny wymiar pozostaje MISSING/PARTIAL, kolejne query ma być skierowane dokładnie na ten brak.
+
+Przykładowa logika:
+
+missing price@PL
+→ query dotyczące produktu/modelu + cena + Polska
+
+missing availability@NL
+→ query dotyczące produktu/modelu + dostępność + Nederland
+
+Nie powtarzaj ogólnego query, jeśli wiadomo już, którego wymiaru brakuje.
+
+STAGNATION
+
+Nie wyłączaj stagnation detection.
+
+Dwie akcje bez realnego progressu nadal powinny zatrzymać research.
+
+Napraw przyczynę braku progressu, a nie zabezpieczenie.
+
+DERIVED OUTPUT
+
+Nie cofaj poprzedniej poprawki.
+
+recommendation, choice, best option, ranking i final decision pozostają DERIVED_OUTPUT.
+
+Nie wolno ponownie zamieniać ich w research slots.
+
+NIE RUSZAJ
+
+* Bing RSS;
+* web.search, poza ewentualnym query wynikającym z brakującego slotu;
+* web.fetch;
+* Evidence architecture;
+* globalnego budżetu 8;
+* stagnation threshold 2;
+* Androida;
+* Local Bridge;
+* pamięci;
+* Gmaila;
+* UI;
+* OpenAI quota handling.
+
+TEST
+
+Nie wykonuj szerokiego suite tylko po to, żeby raportować liczbę testów.
+
+Wykonaj jeden mały controlled test bez OpenAI i bez mockowania internetu, który wymaga przynajmniej dwóch rynków.
+
+Test ma udowodnić zachowanie typu:
+
+price@NL = CONFIRMED
+price@PL = MISSING
+
+→ agent identyfikuje dokładnie brak PL
+→ wykonuje research PL
+→ price@PL może przejść do CONFIRMED
+
+Analogicznie sprawdź availability dla dwóch rynków.
+
+Nie hardkoduj Samsunga w produkcyjnej logice.
+
+KRYTERIUM UKOŃCZENIA
+
+Zmiana jest zakończona, jeśli:
+
+A) agent potrafi rozróżnić pokrycie wymagania między jawnie wskazanymi rynkami;
+
+B) brak danych dla jednego rynku generuje research tego konkretnego rynku;
+
+C) rzeczywiste dane cenowe mogą potwierdzić pricing bez literalnego słowa price;
+
+D) stagnation nadal działa;
+
+E) recommendation nadal nie konsumuje research budget.
+
+RAPORT
+
+Podaj krótko:
+
+1. dokładną przyczynę pricing=PARTIAL;
+2. dokładną przyczynę location=PARTIAL;
+3. minimalną zmianę w ResearchState;
+4. sposób reprezentacji PL/NL;
+5. sposób potwierdzania pricing;
+6. sposób potwierdzania market/location;
+7. przykład query wygenerowanego dla brakującego rynku;
+8. wynik controlled testu;
+9. liczbę wykorzystanych akcji;
+10. czy po tej zmianie możemy sami ponowić dokładnie ten sam realny test Samsunga w przeglądarce.
+
+Nie wykonuj kolejnego szerokiego audytu.
+
+Nie optymalizuj rzeczy, które nie spowodowały tego błędu.
+
+Priorytet:
+agent ma rozpoznawać, JAKIEJ KONKRETNEJ INFORMACJI Z KTÓREGO RYNKU nadal mu brakuje i szukać właśnie jej.
