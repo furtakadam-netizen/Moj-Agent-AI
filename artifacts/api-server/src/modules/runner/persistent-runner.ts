@@ -1,6 +1,11 @@
 import { agentActions, agentTasks, db } from "@workspace/db";
 import { and, eq, inArray, lt, or, sql } from "drizzle-orm";
-import { createHash, randomUUID } from "node:crypto";
+import {
+  createHash,
+  createHmac,
+  randomUUID,
+  timingSafeEqual,
+} from "node:crypto";
 
 const LEASE_MS = 5 * 60_000;
 const WAIT_MS = 50;
@@ -42,6 +47,11 @@ export interface ActionEvidence<E> {
   outputHash: string;
   verificationStatus: "verified" | "failed";
   proof: E;
+  integrity: {
+    algorithm: "hmac-sha256";
+    keyId: "session-secret:v1";
+    mac: string;
+  };
 }
 
 interface InputBindingEvidence {
@@ -54,6 +64,105 @@ interface InputBindingEvidence {
 
 const digest = (value: unknown) =>
   createHash("sha256").update(JSON.stringify(value ?? null)).digest("hex");
+
+const canonicalizeJson = (value: unknown): string => {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value ?? null);
+  }
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalizeJson).join(",")}]`;
+  }
+  const object = value as Record<string, unknown>;
+  return `{${Object.keys(object)
+    .sort()
+    .map((key) => `${JSON.stringify(key)}:${canonicalizeJson(object[key])}`)
+    .join(",")}}`;
+};
+
+const canonicalize = (value: unknown) =>
+  canonicalizeJson(JSON.parse(JSON.stringify(value ?? null)) as unknown);
+
+const evidenceIntegrityKey = () => {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret) {
+    throw new VerificationFailedError(
+      "Evidence integrity key is not configured",
+    );
+  }
+  return createHmac("sha256", secret)
+    .update("agent-evidence-integrity:v1")
+    .digest();
+};
+
+const evidenceMac = (value: unknown) =>
+  createHmac("sha256", evidenceIntegrityKey())
+    .update(canonicalize(value))
+    .digest("hex");
+
+const integrityPayload = (
+  identity: {
+    actionId: string;
+    taskId: string;
+    idempotencyKey: string;
+    attempt: number;
+  },
+  result: unknown,
+  evidence: Omit<ActionEvidence<unknown>, "integrity">,
+) => ({
+  ...identity,
+  result,
+  evidence,
+});
+
+const signEvidence = <E>(
+  identity: {
+    actionId: string;
+    taskId: string;
+    idempotencyKey: string;
+    attempt: number;
+  },
+  result: unknown,
+  evidence: Omit<ActionEvidence<E>, "integrity">,
+): ActionEvidence<E> => ({
+  ...evidence,
+  integrity: {
+    algorithm: "hmac-sha256",
+    keyId: "session-secret:v1",
+    mac: evidenceMac(integrityPayload(identity, result, evidence)),
+  },
+});
+
+const hasValidIntegrity = (
+  identity: {
+    actionId: string;
+    taskId: string;
+    idempotencyKey: string;
+    attempt: number;
+  },
+  result: unknown,
+  evidence: ActionEvidence<unknown>,
+) => {
+  if (
+    evidence.integrity?.algorithm !== "hmac-sha256" ||
+    evidence.integrity.keyId !== "session-secret:v1" ||
+    !/^[a-f0-9]{64}$/.test(evidence.integrity.mac)
+  ) {
+    return false;
+  }
+  const { integrity, ...unsigned } = evidence;
+  const expected = evidenceMac(integrityPayload(identity, result, unsigned));
+  return timingSafeEqual(
+    Buffer.from(integrity.mac, "hex"),
+    Buffer.from(expected, "hex"),
+  );
+};
+
+const isAuthenticatedEvidence = (
+  value: unknown,
+): value is ActionEvidence<unknown> =>
+  value !== null &&
+  typeof value === "object" &&
+  "integrity" in value;
 
 const boundInputHash = (value: unknown) => {
   if (value === null || typeof value !== "object") return undefined;
@@ -75,6 +184,12 @@ const isVerifiedEvidence = (
   result: unknown,
   inputHash: string,
   expiredLeasePolicy: "abort" | "idempotent-takeover",
+  identity: {
+    actionId: string;
+    taskId: string;
+    idempotencyKey: string;
+    attempt: number;
+  },
 ): value is ActionEvidence<unknown> => {
   if (value === null || typeof value !== "object") return false;
   const evidence = value as Partial<ActionEvidence<unknown>>;
@@ -87,7 +202,8 @@ const isVerifiedEvidence = (
     evidence.expiredLeasePolicy === expiredLeasePolicy &&
     evidence.outputHash === digest(result) &&
     evidence.verificationStatus === "verified" &&
-    evidence.proof !== undefined
+    evidence.proof !== undefined &&
+    hasValidIntegrity(identity, result, evidence as ActionEvidence<unknown>)
   );
 };
 
@@ -163,6 +279,7 @@ export async function runPersistentAction<T, E, I = undefined>(
   verifier: EvidenceVerifier<T, E>,
   options: RunnerOptions<I, E> = {},
 ): Promise<PersistentRunResult<T>> {
+  evidenceIntegrityKey();
   const leaseMs = options.leaseMs ?? LEASE_MS;
   const waitMs = options.waitMs ?? WAIT_MS;
   const maxWaitMs = options.maxWaitMs ?? MAX_WAIT_MS;
@@ -209,10 +326,7 @@ export async function runPersistentAction<T, E, I = undefined>(
     .onConflictDoNothing({ target: agentActions.idempotencyKey });
 
   const [boundAction] = await db
-    .select({
-      name: agentActions.name,
-      evidence: agentActions.evidence,
-    })
+    .select()
     .from(agentActions)
     .where(eq(agentActions.idempotencyKey, idempotencyKey))
     .limit(1);
@@ -223,6 +337,29 @@ export async function runPersistentAction<T, E, I = undefined>(
     boundExpiredLeasePolicy(boundAction.evidence) !== expiredLeasePolicy
   ) {
     throw new IdempotencyConflictError();
+  }
+  if (isAuthenticatedEvidence(boundAction.evidence)) {
+    const signedResult =
+      boundAction.evidence.status === "completed" ? boundAction.result : null;
+    const integrityValid = hasValidIntegrity(
+      {
+        actionId: boundAction.id,
+        taskId: boundAction.taskId,
+        idempotencyKey: boundAction.idempotencyKey,
+        attempt: boundAction.attempts,
+      },
+      signedResult,
+      boundAction.evidence,
+    );
+    if (
+      !integrityValid ||
+      (boundAction.evidence.status === "completed" &&
+        boundAction.status !== "completed")
+    ) {
+      throw new VerificationFailedError(
+        "Persisted action state has invalid evidence integrity",
+      );
+    }
   }
 
   const startedWaitingAt = Date.now();
@@ -341,16 +478,25 @@ export async function runPersistentAction<T, E, I = undefined>(
         executionFinished = true;
         const proof = await verifier.capture(result);
         const verification = await verifier.verify(result, proof);
-        evidence = {
-          action: actionName,
-          timestamp: new Date().toISOString(),
-          status: verification.valid ? "completed" : "failed",
-          inputHash,
-          expiredLeasePolicy,
-          outputHash: digest(result),
-          verificationStatus: verification.valid ? "verified" : "failed",
-          proof,
-        };
+        evidence = signEvidence(
+          {
+            actionId: claimed.id,
+            taskId: task.id,
+            idempotencyKey,
+            attempt: claimed.attempts,
+          },
+          verification.valid ? result : null,
+          {
+            action: actionName,
+            timestamp: new Date().toISOString(),
+            status: verification.valid ? "completed" : "failed",
+            inputHash,
+            expiredLeasePolicy,
+            outputHash: digest(result),
+            verificationStatus: verification.valid ? "verified" : "failed",
+            proof,
+          },
+        );
         if (!verification.valid) {
           let decision: CorrectionDecision<I> =
             (await options.correctionPolicy?.decide({
@@ -519,6 +665,12 @@ export async function runPersistentAction<T, E, I = undefined>(
         existing.result,
         inputHash,
         expiredLeasePolicy,
+        {
+          actionId: existing.id,
+          taskId: existing.taskId,
+          idempotencyKey: existing.idempotencyKey,
+          attempt: existing.attempts,
+        },
       )
     ) {
       return {

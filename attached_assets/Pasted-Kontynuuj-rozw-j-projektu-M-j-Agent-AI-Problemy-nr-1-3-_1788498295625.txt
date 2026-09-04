@@ -1,0 +1,95 @@
+Kontynuuj rozwój projektu „Mój Agent AI”.
+
+Problemy nr 1–3 zostały zakończone i zweryfikowane:
+
+* idempotency key ↔ payload — zabezpieczone;
+* lease/fencing/recovery — zabezpieczone;
+* Human Gateway first-write race — zabezpieczony;
+* 42/42 testów PASS;
+* pełny typecheck PASS;
+* niezależne review PASS.
+
+Nie cofaj ani nie osłabiaj żadnego z tych zabezpieczeń.
+
+TERAZ ZAJMIJ SIĘ WYŁĄCZNIE PROBLEMEM NR 4:
+
+„Evidence nie jest odporne na uprzywilejowanego autora bazy.”
+
+Aktualna granica:
+Podmiot posiadający bezpośrednie uprawnienia zapisu do PostgreSQL może potencjalnie zmienić jednocześnie:
+
+* wynik;
+* outputHash;
+* evidence;
+* status verification;
+
+i skonstruować syntaktycznie spójny rekord.
+
+Celem nie jest udawanie, że zwykła walidacja aplikacyjna rozwiązuje problem administratora bazy.
+
+NAJPIERW PRZEPROWADŹ ANALIZĘ:
+
+1. Przeanalizuj aktualny model Evidence + Verification.
+2. Ustal dokładnie, które pola mogą zostać zmienione przez bezpośredniego autora PostgreSQL.
+3. Ustal, czy obecny system posiada już jakikolwiek element kryptograficzny, którego można użyć do ochrony integralności evidence.
+4. Ustal granicę zaufania:
+    * aplikacja;
+    * PostgreSQL;
+    * verifier;
+    * executor;
+    * zewnętrzny system dowodowy.
+5. Nie zakładaj, że PostgreSQL jest zaufany, jeśli właśnie analizujemy atakującego z bezpośrednim zapisem.
+
+NASTĘPNIE ZAPROPONUJ NAJMNIEJSZE ROZWIĄZANIE.
+
+Rozważ, czy potrzebny jest kryptograficzny podpis/MAC lub inny mechanizm, którego atakujący posiadający możliwość modyfikowania rekordów PostgreSQL nie może sam odtworzyć.
+
+WAŻNE:
+
+* Jeżeli sekret/klucz kryptograficzny znajduje się w tej samej bazie albo jest dostępny dla procesu, który może zostać skompromitowany razem z bazą, jasno stwierdź, że nie rozwiązuje to problemu administratora PostgreSQL.
+* Jeżeli pełna ochrona wymaga zaufanego zewnętrznego key store/HSM lub oddzielnego procesu podpisującego, nie implementuj fikcyjnej gwarancji. Opisz to jako granicę architektury.
+* Nie dodawaj zewnętrznej usługi tylko dla pozoru bezpieczeństwa.
+* Nie zmieniaj Policy Engine, Human Gateway ani runnera, chyba że analiza wykaże absolutną konieczność.
+* Nie dodawaj migracji ani nowych tabel bez uzasadnienia.
+* Zachowaj wszystkie dotychczasowe invariants.
+
+TESTY:
+Dodaj adversarial tests pokazujące:
+
+1. legalną modyfikację/odtworzenie evidence nadal przechodzi tylko wtedy, gdy jest prawidłowo autoryzowana;
+2. manipulacja wynikiem bez odpowiedniej integralności zostaje odrzucona;
+3. manipulacja outputHash zostaje odrzucona;
+4. manipulacja evidence zostaje odrzucona;
+5. manipulacja statusem verified nie pozwala ominąć rzeczywistej weryfikacji;
+6. replay nadal wymaga prawidłowego evidence;
+7. wszystkie dotychczasowe testy pozostają zielone.
+
+JEŚLI NIE DA SIĘ ZAPEWNIĆ PEŁNEJ OCHRONY:
+Nie udawaj, że problem został rozwiązany.
+
+W takim przypadku:
+
+* zabezpiecz wszystko, co można zabezpieczyć w obecnej architekturze;
+* dokładnie nazwij pozostałą granicę zaufania;
+* zaproponuj minimalną architekturę potrzebną do uzyskania silniejszej gwarancji, ale nie implementuj jej bez wyraźnej potrzeby.
+
+Po zakończeniu uruchom:
+
+* pełny suite testów;
+* pełny typecheck workspace;
+* niezależny adversarial review.
+
+Na końcu przedstaw:
+
+* model zagrożenia przed zmianą;
+* dokładną zmianę;
+* zmienione pliki;
+* nowe testy;
+* wyniki testów;
+* wynik typecheck;
+* wynik adversarial review;
+* wszystkie gwarancje;
+* dokładną granicę tego, czego system nadal NIE gwarantuje;
+* pozostałe ryzyka.
+
+Nie podejmuj żadnych innych prac poza problemem nr 4.

@@ -149,6 +149,11 @@ test("executes once and replays the persisted result", async () => {
     outputHash: hash({ value: "stored" }),
     verificationStatus: "verified",
     proof: { digest: "stored" },
+    integrity: {
+      algorithm: "hmac-sha256",
+      keyId: "session-secret:v1",
+      mac: (action?.evidence as { integrity: { mac: string } }).integrity.mac,
+    },
   });
   assert.ok(
     !Number.isNaN(
@@ -599,6 +604,11 @@ test("verification failure stores evidence and marks the action failed", async (
     outputHash: hash({ value: "unverified" }),
     verificationStatus: "failed",
     proof: { observed: "unverified" },
+    integrity: {
+      algorithm: "hmac-sha256",
+      keyId: "session-secret:v1",
+      mac: (action?.evidence as { integrity: { mac: string } }).integrity.mac,
+    },
   });
   assert.equal(action?.result, null);
 });
@@ -1260,6 +1270,239 @@ test("replay denies a completed action with unverifiable evidence", async () => 
     ),
     VerificationFailedError,
   );
+});
+
+test("replay accepts evidence created and authenticated by the runner", async () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+  const first = await runPersistentAction(
+    key,
+    "test.action",
+    async () => ({ value: "authentic" }),
+    verifier,
+  );
+  const replay = await runPersistentAction(
+    key,
+    "test.action",
+    async () => ({ value: "must-not-run" }),
+    verifier,
+  );
+
+  assert.equal(first.replayed, false);
+  assert.equal(replay.replayed, true);
+  assert.deepEqual(replay.result, { value: "authentic" });
+});
+
+test("replay rejects a database-author tampering with the result", async () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+  await runPersistentAction(
+    key,
+    "test.action",
+    async () => ({ value: "authentic" }),
+    verifier,
+  );
+  await db
+    .update(agentActions)
+    .set({ result: { value: "forged" } })
+    .where(eq(agentActions.idempotencyKey, key));
+
+  await assert.rejects(
+    runPersistentAction(
+      key,
+      "test.action",
+      async () => ({ value: "must-not-run" }),
+      verifier,
+    ),
+    VerificationFailedError,
+  );
+});
+
+test("replay rejects a database-author tampering with outputHash", async () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+  await runPersistentAction(
+    key,
+    "test.action",
+    async () => ({ value: "authentic" }),
+    verifier,
+  );
+  const [action] = await db
+    .select()
+    .from(agentActions)
+    .where(eq(agentActions.idempotencyKey, key));
+  assert.ok(action);
+  await db
+    .update(agentActions)
+    .set({
+      evidence: {
+        ...(action.evidence as Record<string, unknown>),
+        outputHash: hash({ value: "forged" }),
+      },
+    })
+    .where(eq(agentActions.id, action.id));
+
+  await assert.rejects(
+    runPersistentAction(
+      key,
+      "test.action",
+      async () => ({ value: "must-not-run" }),
+      verifier,
+    ),
+    VerificationFailedError,
+  );
+});
+
+test("replay rejects a database-author tampering with evidence proof", async () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+  await runPersistentAction(
+    key,
+    "test.action",
+    async () => ({ value: "authentic" }),
+    verifier,
+  );
+  const [action] = await db
+    .select()
+    .from(agentActions)
+    .where(eq(agentActions.idempotencyKey, key));
+  assert.ok(action);
+  await db
+    .update(agentActions)
+    .set({
+      evidence: {
+        ...(action.evidence as Record<string, unknown>),
+        proof: { digest: "forged" },
+      },
+    })
+    .where(eq(agentActions.id, action.id));
+
+  await assert.rejects(
+    runPersistentAction(
+      key,
+      "test.action",
+      async () => ({ value: "must-not-run" }),
+      verifier,
+    ),
+    VerificationFailedError,
+  );
+});
+
+test("forged verified status cannot authenticate failed evidence", async () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+  const rejectingVerifier: EvidenceVerifier<
+    { value: string },
+    { observed: string }
+  > = {
+    capture: (result) => ({ observed: result.value }),
+    verify: () => ({ valid: false, reason: "objective check failed" }),
+  };
+  await assert.rejects(
+    runPersistentAction(
+      key,
+      "test.action",
+      async () => ({ value: "unverified" }),
+      rejectingVerifier,
+    ),
+    VerificationFailedError,
+  );
+  const [action] = await db
+    .select()
+    .from(agentActions)
+    .where(eq(agentActions.idempotencyKey, key));
+  assert.ok(action);
+  await db
+    .update(agentActions)
+    .set({
+      status: "completed",
+      result: { value: "unverified" },
+      verificationStatus: "verified",
+      evidence: {
+        ...(action.evidence as Record<string, unknown>),
+        status: "completed",
+        verificationStatus: "verified",
+      },
+    })
+    .where(eq(agentActions.id, action.id));
+
+  await assert.rejects(
+    runPersistentAction(
+      key,
+      "test.action",
+      async () => ({ value: "must-not-run" }),
+      verifier,
+    ),
+    VerificationFailedError,
+  );
+});
+
+test("missing integrity key fails before persistence or execution", async () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+  const previousSecret = process.env.SESSION_SECRET;
+  delete process.env.SESSION_SECRET;
+  let executions = 0;
+  try {
+    await assert.rejects(
+      runPersistentAction(
+        key,
+        "test.action",
+        async () => {
+          executions += 1;
+          return { value: "must-not-run" };
+        },
+        verifier,
+      ),
+      VerificationFailedError,
+    );
+  } finally {
+    if (previousSecret === undefined) {
+      delete process.env.SESSION_SECRET;
+    } else {
+      process.env.SESSION_SECRET = previousSecret;
+    }
+  }
+
+  assert.equal(executions, 0);
+  const actions = await db
+    .select()
+    .from(agentActions)
+    .where(eq(agentActions.idempotencyKey, key));
+  assert.equal(actions.length, 0);
+});
+
+test("demoting authenticated completed state cannot trigger re-execution", async () => {
+  const key = `test-${randomUUID()}`;
+  keys.push(key);
+  await runPersistentAction(
+    key,
+    "test.action",
+    async () => ({ value: "authentic" }),
+    verifier,
+  );
+  await db
+    .update(agentActions)
+    .set({
+      status: "pending",
+      verificationStatus: "not_run",
+    })
+    .where(eq(agentActions.idempotencyKey, key));
+
+  let executions = 0;
+  await assert.rejects(
+    runPersistentAction(
+      key,
+      "test.action",
+      async () => {
+        executions += 1;
+        return { value: "must-not-run" };
+      },
+      verifier,
+    ),
+    VerificationFailedError,
+  );
+  assert.equal(executions, 0);
 });
 
 test("a fresh process replays only the persisted verified result after restart", () => {
