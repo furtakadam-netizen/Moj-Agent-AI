@@ -26,12 +26,28 @@ import {
 import { agentMessageVerifier } from "../verification/agent-message-verifier";
 import { canonicalDigest } from "../../lib/canonical-json";
 import { WebAccessError } from "../web/provider";
+import { queueLocalAction } from "../local/local-gateway";
 
 export {
   ActionInProgressError,
   CorrectionRequiredError,
   IdempotencyConflictError,
 };
+
+export async function executeLocalAction(input: {
+  policyGrant: PolicyGrant;
+  planId: string;
+  stepId: string;
+  deviceId: string;
+  capability: string;
+  actionInput: unknown;
+  idempotencyKey: string;
+}) {
+  if (!isValidPolicyGrant(input.policyGrant, input.capability)) {
+    throw new PolicyBypassError();
+  }
+  return queueLocalAction(input);
+}
 
 export class PolicyBypassError extends Error {
   constructor() {

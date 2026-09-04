@@ -193,6 +193,102 @@ paths:
           description: Human action request not found
         "409":
           description: Human action request cannot be completed
+  /agent/devices/register:
+    post:
+      operationId: registerLocalDevice
+      tags: [agent]
+      summary: Register a local device
+      description: Registers a device and returns its bearer token once
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LocalDeviceRegistrationInput"
+      responses:
+        "201":
+          description: Device registration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LocalDeviceRegistration"
+        "400":
+          description: Invalid device registration
+  /agent/devices/{deviceId}/heartbeat:
+    post:
+      operationId: heartbeatLocalDevice
+      tags: [agent]
+      summary: Send a local device heartbeat
+      security:
+        - localDeviceBearer: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LocalDeviceHeartbeatInput"
+      responses:
+        "200":
+          description: Updated device
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LocalDevice"
+        "401":
+          description: Device authentication failed
+  /agent/devices/{deviceId}/actions/next:
+    get:
+      operationId: claimLocalAction
+      tags: [agent]
+      summary: Claim the next queued local action
+      security:
+        - localDeviceBearer: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceId"
+      responses:
+        "200":
+          description: Next action or null when the queue is empty
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  action:
+                    allOf:
+                      - $ref: "#/components/schemas/LocalActionClaim"
+                    nullable: true
+                required: [action]
+        "401":
+          description: Device authentication failed
+  /agent/devices/{deviceId}/actions/{actionId}/result:
+    post:
+      operationId: completeLocalAction
+      tags: [agent]
+      summary: Submit a local action result
+      security:
+        - localDeviceBearer: []
+      parameters:
+        - $ref: "#/components/parameters/DeviceId"
+        - name: actionId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LocalActionResultInput"
+      responses:
+        "200":
+          description: Local action completion
+        "401":
+          description: Device authentication failed
+        "409":
+          description: Stale or invalid claim
 components:
   parameters:
     PlanId:
@@ -207,6 +303,15 @@ components:
       required: true
       schema:
         type: string
+    DeviceId:
+      name: deviceId
+      in: path
+      required: true
+      schema:
+        type: string
+    localDeviceBearer:
+      type: http
+      scheme: bearer
   schemas:
     HealthStatus:
       type: object
@@ -406,7 +511,7 @@ components:
           type: string
         status:
           type: string
-          enum: [PENDING, READY, EXECUTING, WAITING_HUMAN, COMPLETED, FAILED, SKIPPED, CANCELLED]
+          enum: [PENDING, READY, EXECUTING, WAITING_HUMAN, WAITING_LOCAL, COMPLETED, FAILED, SKIPPED, CANCELLED]
         attempt:
           type: number
         result:
@@ -430,7 +535,7 @@ components:
           type: string
         status:
           type: string
-          enum: [PLANNING, READY, EXECUTING, WAITING_HUMAN, COMPLETED, FAILED, CANCELLED]
+          enum: [PLANNING, READY, EXECUTING, WAITING_HUMAN, WAITING_LOCAL, COMPLETED, FAILED, CANCELLED]
         originalRequest:
           type: string
         planVersion:
@@ -545,4 +650,99 @@ components:
           minLength: 1
           maxLength: 5000
       required: [idempotencyKey, result]
+    LocalDeviceRegistrationInput:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+        platform:
+          type: string
+          minLength: 1
+        capabilities:
+          type: array
+          items:
+            type: string
+        ownerScope:
+          type: string
+          enum: [anonymous]
+      required: [name, platform, capabilities]
+    LocalDeviceRegistration:
+      type: object
+      properties:
+        device:
+          $ref: "#/components/schemas/LocalDevice"
+        token:
+          type: string
+        tokenWarning:
+          type: string
+      required: [device, token, tokenWarning]
+    LocalDevice:
+      type: object
+      properties:
+        deviceId:
+          type: string
+        ownerScope:
+          type: string
+        name:
+          type: string
+        platform:
+          type: string
+        status:
+          type: string
+          enum: [ONLINE, OFFLINE, DISABLED]
+        capabilities:
+          type: array
+          items:
+            type: string
+        createdAt:
+          type: string
+          format: date-time
+        lastSeenAt:
+          type: [string, "null"]
+          format: date-time
+      required: [deviceId, ownerScope, name, platform, status, capabilities, createdAt, lastSeenAt]
+    LocalDeviceHeartbeatInput:
+      type: object
+      properties:
+        platform:
+          type: string
+        capabilities:
+          type: array
+          items:
+            type: string
+    LocalActionClaim:
+      type: object
+      properties:
+        actionId:
+          type: string
+        planId:
+          type: string
+        stepId:
+          type: string
+        capability:
+          type: string
+        input:
+          type: object
+          additionalProperties: true
+        claimedAt:
+          type: [string, "null"]
+          format: date-time
+        claimToken:
+          type: string
+      required: [actionId, planId, stepId, capability, input, claimedAt, claimToken]
+    LocalActionResultInput:
+      type: object
+      properties:
+        claimToken:
+          type: string
+        status:
+          type: string
+          enum: [COMPLETED, FAILED]
+        result:
+          type: object
+          additionalProperties: true
+        error:
+          type: string
+      required: [claimToken, status]
 

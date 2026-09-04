@@ -155,7 +155,7 @@ export const CreateAgentTaskBody = zod.object({
 
 export const CreateAgentTaskResponse = zod.object({
   "planId": zod.string(),
-  "status": zod.enum(['PLANNING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'COMPLETED', 'FAILED', 'CANCELLED']),
+  "status": zod.enum(['PLANNING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'WAITING_LOCAL', 'COMPLETED', 'FAILED', 'CANCELLED']),
   "originalRequest": zod.string(),
   "planVersion": zod.number(),
   "currentStep": zod.number(),
@@ -172,7 +172,7 @@ export const CreateAgentTaskResponse = zod.object({
   "id": zod.string(),
   "sequence": zod.number(),
   "toolName": zod.string(),
-  "status": zod.enum(['PENDING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'COMPLETED', 'FAILED', 'SKIPPED', 'CANCELLED']),
+  "status": zod.enum(['PENDING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'WAITING_LOCAL', 'COMPLETED', 'FAILED', 'SKIPPED', 'CANCELLED']),
   "attempt": zod.number(),
   "result": zod.record(zod.string(), zod.unknown()).nullable(),
   "error": zod.string().nullable(),
@@ -210,7 +210,7 @@ export const GetAgentTaskParams = zod.object({
 
 export const GetAgentTaskResponse = zod.object({
   "planId": zod.string(),
-  "status": zod.enum(['PLANNING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'COMPLETED', 'FAILED', 'CANCELLED']),
+  "status": zod.enum(['PLANNING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'WAITING_LOCAL', 'COMPLETED', 'FAILED', 'CANCELLED']),
   "originalRequest": zod.string(),
   "planVersion": zod.number(),
   "currentStep": zod.number(),
@@ -227,7 +227,7 @@ export const GetAgentTaskResponse = zod.object({
   "id": zod.string(),
   "sequence": zod.number(),
   "toolName": zod.string(),
-  "status": zod.enum(['PENDING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'COMPLETED', 'FAILED', 'SKIPPED', 'CANCELLED']),
+  "status": zod.enum(['PENDING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'WAITING_LOCAL', 'COMPLETED', 'FAILED', 'SKIPPED', 'CANCELLED']),
   "attempt": zod.number(),
   "result": zod.record(zod.string(), zod.unknown()).nullable(),
   "error": zod.string().nullable(),
@@ -279,7 +279,7 @@ export const DecideAgentTaskBody = zod.object({
 
 export const DecideAgentTaskResponse = zod.object({
   "planId": zod.string(),
-  "status": zod.enum(['PLANNING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'COMPLETED', 'FAILED', 'CANCELLED']),
+  "status": zod.enum(['PLANNING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'WAITING_LOCAL', 'COMPLETED', 'FAILED', 'CANCELLED']),
   "originalRequest": zod.string(),
   "planVersion": zod.number(),
   "currentStep": zod.number(),
@@ -296,7 +296,7 @@ export const DecideAgentTaskResponse = zod.object({
   "id": zod.string(),
   "sequence": zod.number(),
   "toolName": zod.string(),
-  "status": zod.enum(['PENDING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'COMPLETED', 'FAILED', 'SKIPPED', 'CANCELLED']),
+  "status": zod.enum(['PENDING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'WAITING_LOCAL', 'COMPLETED', 'FAILED', 'SKIPPED', 'CANCELLED']),
   "attempt": zod.number(),
   "result": zod.record(zod.string(), zod.unknown()).nullable(),
   "error": zod.string().nullable(),
@@ -367,7 +367,7 @@ export const CompleteHumanActionBody = zod.object({
 
 export const CompleteHumanActionResponse = zod.object({
   "planId": zod.string(),
-  "status": zod.enum(['PLANNING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'COMPLETED', 'FAILED', 'CANCELLED']),
+  "status": zod.enum(['PLANNING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'WAITING_LOCAL', 'COMPLETED', 'FAILED', 'CANCELLED']),
   "originalRequest": zod.string(),
   "planVersion": zod.number(),
   "currentStep": zod.number(),
@@ -384,7 +384,7 @@ export const CompleteHumanActionResponse = zod.object({
   "id": zod.string(),
   "sequence": zod.number(),
   "toolName": zod.string(),
-  "status": zod.enum(['PENDING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'COMPLETED', 'FAILED', 'SKIPPED', 'CANCELLED']),
+  "status": zod.enum(['PENDING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'WAITING_LOCAL', 'COMPLETED', 'FAILED', 'SKIPPED', 'CANCELLED']),
   "attempt": zod.number(),
   "result": zod.record(zod.string(), zod.unknown()).nullable(),
   "error": zod.string().nullable(),

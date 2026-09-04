@@ -17,6 +17,7 @@ export const PLAN_STATUS = {
   READY: "READY",
   EXECUTING: "EXECUTING",
   WAITING_HUMAN: "WAITING_HUMAN",
+  WAITING_LOCAL: "WAITING_LOCAL",
   COMPLETED: "COMPLETED",
   FAILED: "FAILED",
   CANCELLED: "CANCELLED",
@@ -29,6 +30,7 @@ export const PLAN_STEP_STATUS = {
   READY: "READY",
   EXECUTING: "EXECUTING",
   WAITING_HUMAN: "WAITING_HUMAN",
+  WAITING_LOCAL: "WAITING_LOCAL",
   COMPLETED: "COMPLETED",
   FAILED: "FAILED",
   SKIPPED: "SKIPPED",
@@ -42,6 +44,7 @@ export const PLAN_STEP_TYPE = {
   TOOL: "tool",
   SYNTHESIS: "synthesis",
   HUMAN_ACTION: "human_action",
+  LOCAL_ACTION: "local_action",
 } as const;
 
 export type PlanStepType = (typeof PLAN_STEP_TYPE)[keyof typeof PLAN_STEP_TYPE];
@@ -75,7 +78,7 @@ export const agentPlans = pgTable(
     index("agent_plans_owner_scope_idx").on(table.ownerScope),
     check(
       "agent_plans_valid_status",
-      sql`${table.status} IN ('PLANNING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'COMPLETED', 'FAILED', 'CANCELLED')`,
+      sql`${table.status} IN ('PLANNING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'WAITING_LOCAL', 'COMPLETED', 'FAILED', 'CANCELLED')`,
     ),
     check(
       "agent_plans_current_step_nonnegative",
@@ -125,11 +128,11 @@ export const agentPlanSteps = pgTable(
     index("agent_plan_steps_plan_id_idx").on(table.planId),
     check(
       "agent_plan_steps_valid_type",
-      sql`${table.stepType} IN ('tool', 'synthesis', 'human_action')`,
+      sql`${table.stepType} IN ('tool', 'synthesis', 'human_action', 'local_action')`,
     ),
     check(
       "agent_plan_steps_valid_status",
-      sql`${table.status} IN ('PENDING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'COMPLETED', 'FAILED', 'SKIPPED', 'CANCELLED')`,
+      sql`${table.status} IN ('PENDING', 'READY', 'EXECUTING', 'WAITING_HUMAN', 'WAITING_LOCAL', 'COMPLETED', 'FAILED', 'SKIPPED', 'CANCELLED')`,
     ),
     check(
       "agent_plan_steps_sequence_positive",
@@ -138,6 +141,80 @@ export const agentPlanSteps = pgTable(
     check(
       "agent_plan_steps_attempt_nonnegative",
       sql`${table.attempt} >= 0`,
+    ),
+  ],
+);
+
+export const localDevices = pgTable(
+  "local_devices",
+  {
+    deviceId: uuid("device_id").primaryKey().defaultRandom(),
+    ownerScope: text("owner_scope").notNull().default("anonymous"),
+    name: text("name").notNull(),
+    platform: text("platform").notNull(),
+    status: text("status").notNull().default("OFFLINE"),
+    capabilities: jsonb("capabilities").notNull().default([]),
+    authTokenHash: text("auth_token_hash").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("local_devices_auth_token_hash_uidx").on(table.authTokenHash),
+    index("local_devices_owner_scope_idx").on(table.ownerScope),
+    check(
+      "local_devices_valid_status",
+      sql`${table.status} IN ('ONLINE', 'OFFLINE', 'DISABLED')`,
+    ),
+  ],
+);
+
+export const localActions = pgTable(
+  "local_actions",
+  {
+    actionId: uuid("action_id").primaryKey().defaultRandom(),
+    planId: uuid("plan_id")
+      .notNull()
+      .references(() => agentPlans.id, { onDelete: "cascade" }),
+    stepId: uuid("step_id")
+      .notNull()
+      .references(() => agentPlanSteps.id, { onDelete: "cascade" }),
+    deviceId: uuid("device_id")
+      .notNull()
+      .references(() => localDevices.deviceId, { onDelete: "restrict" }),
+    ownerScope: text("owner_scope").notNull().default("anonymous"),
+    capability: text("capability").notNull(),
+    input: jsonb("input").notNull(),
+    status: text("status").notNull().default("QUEUED"),
+    idempotencyKey: text("idempotency_key").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    executionToken: text("execution_token"),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    result: jsonb("result"),
+    error: text("error"),
+    evidence: jsonb("evidence"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("local_actions_idempotency_key_uidx").on(table.idempotencyKey),
+    index("local_actions_device_queue_idx").on(table.deviceId, table.status, table.createdAt),
+    index("local_actions_plan_id_idx").on(table.planId),
+    check(
+      "local_actions_valid_status",
+      sql`${table.status} IN ('QUEUED', 'CLAIMED', 'COMPLETED', 'FAILED', 'CANCELLED')`,
+    ),
+    check(
+      "local_actions_attempts_nonnegative",
+      sql`${table.attempts} >= 0`,
+    ),
+    check(
+      "local_actions_completed_fields",
+      sql`${table.status} NOT IN ('COMPLETED', 'FAILED') OR ${table.completedAt} IS NOT NULL`,
     ),
   ],
 );

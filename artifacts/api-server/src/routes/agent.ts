@@ -52,6 +52,7 @@ router.get("/agent/status", (_req, res) => {
       "Wyszukiwanie transportu lokalnego",
       "Wyszukiwanie informacji w realnym internecie",
       "Czytanie treści publicznych stron",
+      "Bezpieczne akcje na zarejestrowanym urządzeniu lokalnym",
       "Modułowa architektura narzędzi",
     ],
     tools: [
@@ -60,6 +61,8 @@ router.get("/agent/status", (_req, res) => {
       { id: "transport.search", label: "Transport", state: "ready" },
       { id: "web.search", label: "Internet — wyszukiwanie", state: "ready" },
       { id: "web.fetch", label: "Internet — treść stron", state: "ready" },
+      { id: "local.echo", label: "Urządzenie lokalne — echo", state: "ready" },
+      { id: "local.system_info", label: "Urządzenie lokalne — informacje systemowe", state: "ready" },
       { id: "cars.search", label: "Samochody", state: "planned" },
     ],
   });

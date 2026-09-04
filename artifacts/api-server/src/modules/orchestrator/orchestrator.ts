@@ -26,6 +26,7 @@ import {
   executeHumanAction,
   executeModelDecisionAction,
   executePlanSynthesisAction,
+  executeLocalAction,
   executeRegisteredToolAction,
 } from "../actions/action-gateway";
 import { evaluateActionPolicy } from "../policy/policy-engine";
@@ -402,7 +403,8 @@ export async function runTaskPlan(
     if (
       plan.status === PLAN_STATUS.COMPLETED ||
       plan.status === PLAN_STATUS.CANCELLED ||
-      plan.status === PLAN_STATUS.FAILED
+      plan.status === PLAN_STATUS.FAILED ||
+      plan.status === PLAN_STATUS.WAITING_LOCAL
     ) {
       return taskSnapshot(plan, steps, lastDecision);
     }
@@ -525,6 +527,50 @@ export async function runTaskPlan(
           generated,
           decisionRun.actionId,
         );
+        if (tool.name === "local.echo" || tool.name === "local.system_info") {
+          const localInput = asObject(parsedInput.data);
+          if (!localInput || typeof localInput.deviceId !== "string") {
+            throw new TaskStateConflictError("Local action is missing deviceId");
+          }
+          const deviceId = localInput.deviceId;
+          const { deviceId: _deviceId, ...actionInput } = localInput;
+          const localPolicy = evaluateActionPolicy(tool.policyAction);
+          if (localPolicy.decision !== "allow") throw new PolicyBypassError();
+          const queued = await executeLocalAction({
+            policyGrant: localPolicy.grant,
+            idempotencyKey: `plan:${plan.id}:step:${next.id}`,
+            planId: plan.id,
+            stepId: next.id,
+            deviceId,
+            capability: tool.name,
+            actionInput,
+          });
+          await updateStep(next.id, {
+            stepType: PLAN_STEP_TYPE.LOCAL_ACTION,
+            status: PLAN_STEP_STATUS.WAITING_LOCAL,
+            input: { kind: "literal", value: parsedInput.data },
+            result: {
+              kind: "local_action_queued",
+              actionId: queued.action.actionId,
+              deviceId,
+              capability: tool.name,
+              status: queued.action.status,
+            },
+            error: null,
+            startedAt: next.startedAt ?? new Date(),
+          });
+          await updatePlan(plan.id, {
+            status: PLAN_STATUS.WAITING_LOCAL,
+            failureInfo: {
+              kind: "LOCAL_ACTION",
+              actionId: queued.action.actionId,
+              deviceId,
+              capability: tool.name,
+              status: queued.action.status,
+            },
+          });
+          return getTaskSnapshot(plan.id);
+        }
         await updateStep(next.id, {
           status: PLAN_STEP_STATUS.EXECUTING,
           startedAt: next.startedAt ?? new Date(),

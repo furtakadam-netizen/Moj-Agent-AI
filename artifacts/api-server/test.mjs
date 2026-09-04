@@ -8,6 +8,8 @@ const cacheDirectory = fileURLToPath(new URL("./node_modules/.cache", import.met
 const output = `${cacheDirectory}/moj-agent-ai-runner.test.cjs`;
 const orchestratorOutput = `${cacheDirectory}/moj-agent-ai-orchestrator.test.cjs`;
 const webAccessOutput = `${cacheDirectory}/moj-agent-ai-web-access.test.cjs`;
+const localAgentOutput = `${cacheDirectory}/moj-agent-ai-reference-client.cjs`;
+const localAgentTestOutput = `${cacheDirectory}/moj-agent-ai-local-agent.test.cjs`;
 const restartHelperOutput = `${cacheDirectory}/restart-helper.cjs`;
 mkdirSync(cacheDirectory, { recursive: true });
 
@@ -42,6 +44,25 @@ await build({
 });
 
 await build({
+  entryPoints: ["src/local-agent/reference-client.ts"],
+  outfile: localAgentOutput,
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  sourcemap: "inline",
+});
+
+await build({
+  entryPoints: ["src/modules/local/local-agent.test.ts"],
+  outfile: localAgentTestOutput,
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  sourcemap: "inline",
+  alias: { "@workspace/db": dbEntry },
+});
+
+await build({
   entryPoints: ["test-support/restart-helper.ts"],
   outfile: restartHelperOutput,
   bundle: true,
@@ -50,9 +71,16 @@ await build({
   alias: { "@workspace/db": dbEntry },
 });
 
-const test = spawnSync(process.execPath, ["--test", output, orchestratorOutput, webAccessOutput], {
+const testFiles = process.env.LOCAL_ONLY
+  ? [localAgentTestOutput]
+  : [output, orchestratorOutput, webAccessOutput, localAgentTestOutput];
+const test = spawnSync(
+  process.execPath,
+  ["--test", ...testFiles],
+  {
   stdio: "inherit",
-  env: process.env,
-});
+    env: { ...process.env, REFERENCE_CLIENT_PATH: localAgentOutput },
+  },
+);
 
 process.exit(test.status ?? 1);

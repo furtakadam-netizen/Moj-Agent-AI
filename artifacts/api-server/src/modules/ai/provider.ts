@@ -710,6 +710,8 @@ export async function generateTaskSynthesis(
     "flights.search": "Wyszukiwanie lotów",
     "hotels.search": "Wyszukiwanie hoteli",
     "transport.search": "Wyszukiwanie transportu",
+    "local.echo": "Lokalne urządzenie — echo",
+    "local.system_info": "Lokalne urządzenie — informacje systemowe",
   };
   const toolResults: AgentMessageResponse["toolResults"] = context.stepResults
     .filter((step) => toolLabels[step.toolName])
@@ -719,14 +721,17 @@ export async function generateTaskSynthesis(
           ? (step.result as Record<string, unknown>)
           : {};
       const source = data.source;
+      const isLocal = step.toolName.startsWith("local.");
       const isLive = source === "LIVE" || source === "LIVE_API_OFFER";
       return {
         tool: step.toolName,
         label: toolLabels[step.toolName]!,
-        status: isLive ? ("completed" as const) : ("demo" as const),
-        summary: isLive
-          ? "Wynik pobrany ze skonfigurowanego providera live."
-          : "Wynik demonstracyjny — nie jest aktualną ofertą live.",
+        status: isLocal || isLive ? ("completed" as const) : ("demo" as const),
+        summary: isLocal
+          ? "Wynik zwrócony przez uwierzytelnione urządzenie lokalne."
+          : isLive
+            ? "Wynik pobrany ze skonfigurowanego providera live."
+            : "Wynik demonstracyjny — nie jest aktualną ofertą live.",
         data,
       };
     });

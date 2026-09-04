@@ -18,6 +18,8 @@ const ACTION_POLICIES: Readonly<Record<string, PolicyDecision>> = {
   "transport.search": "allow",
   "web.search": "allow",
   "web.fetch": "allow",
+  "local.echo": "allow",
+  "local.system_info": "allow",
   "plan.synthesis": "allow",
   "plan.decision": "allow",
   "plan.human.review": "allow",

@@ -60,7 +60,7 @@ function MessageBubble({ item, onShowTools, onHumanDecision, decisionPending }: 
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {task.steps.map((step, index) => <span key={step.id} className="inline-flex items-center gap-1.5">
-              <span className={`rounded-full px-2 py-1 font-mono-app text-[9px] ${step.status === 'COMPLETED' ? 'bg-primary/10 text-primary' : step.status === 'FAILED' ? 'bg-destructive/10 text-destructive' : step.status === 'EXECUTING' ? 'bg-accent/20 text-accent-foreground' : 'bg-background text-muted-foreground'}`}>
+              <span className={`rounded-full px-2 py-1 font-mono-app text-[9px] ${step.status === 'COMPLETED' ? 'bg-primary/10 text-primary' : step.status === 'FAILED' ? 'bg-destructive/10 text-destructive' : step.status === 'EXECUTING' || step.status === 'WAITING_LOCAL' ? 'bg-accent/20 text-accent-foreground' : 'bg-background text-muted-foreground'}`}>
                 {step.sequence}. {step.toolName === 'final.synthesis' ? 'synteza' : step.toolName}
               </span>
               {index < task.steps.length - 1 && <span className="text-muted-foreground/40">→</span>}
@@ -121,7 +121,7 @@ function StatusPanel({ status, loading, error, onRetry }: { status?: { name: str
   return <div className="rounded-[22px] border border-border bg-card p-5 shadow-xs" data-testid="panel-agent-status">
     <div className="flex items-center justify-between"><div className="flex items-center gap-2"><span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary/60" /><span className="relative inline-flex h-2 w-2 rounded-full bg-primary" /></span><span className="font-mono-app text-[10px] uppercase tracking-[0.15em] text-primary">{status.state === 'ready' ? 'agent gotowy' : status.state}</span></div><span className="font-mono-app text-[9px] text-muted-foreground">v. lokalny</span></div>
     <div className="mt-4 flex items-end justify-between"><div><h2 className="font-display text-lg font-semibold">{status.name}</h2><p className="mt-1 text-xs text-muted-foreground">{status.privacy}</p></div><Activity size={20} className="text-primary/45" /></div>
-    <div className="mt-5 border-t border-border pt-4"><p className="mb-2 font-mono-app text-[9px] uppercase tracking-[0.15em] text-muted-foreground">narzędzia</p><div className="space-y-2">{status.tools.slice(0, 6).map((tool) => <div className="flex items-center justify-between text-xs" key={tool.id}><span className="flex items-center gap-2 text-muted-foreground"><DotStatus state={tool.state} />{tool.label}</span><span className="font-mono-app text-[9px] text-muted-foreground/60">{tool.state === 'ready' ? 'gotowe' : tool.state === 'planned' ? 'wkrótce' : 'ograniczone'}</span></div>)}</div><p className="mt-4 text-[10px] leading-4 text-muted-foreground/70"><span className="font-semibold text-foreground">{status.capabilities.length} możliwości</span> aktywnych dla tego agenta</p></div>
+    <div className="mt-5 border-t border-border pt-4"><p className="mb-2 font-mono-app text-[9px] uppercase tracking-[0.15em] text-muted-foreground">narzędzia</p><div className="space-y-2">{status.tools.map((tool) => <div className="flex items-center justify-between text-xs" key={tool.id}><span className="flex items-center gap-2 text-muted-foreground"><DotStatus state={tool.state} />{tool.label}</span><span className="font-mono-app text-[9px] text-muted-foreground/60">{tool.state === 'ready' ? 'gotowe' : tool.state === 'planned' ? 'wkrótce' : 'ograniczone'}</span></div>)}</div><p className="mt-4 text-[10px] leading-4 text-muted-foreground/70"><span className="font-semibold text-foreground">{status.capabilities.length} możliwości</span> aktywnych dla tego agenta</p></div>
   </div>;
 }
 
@@ -221,7 +221,7 @@ export default function Workspace() {
         setMessages((current) => [...current, {
           id: `assistant-${Date.now()}`,
           role: 'assistant',
-          content: response?.reply ?? (task.status === 'WAITING_HUMAN' ? 'Zadanie czeka na decyzję człowieka.' : 'Zadanie nie zostało zakończone.'),
+          content: response?.reply ?? (task.status === 'WAITING_HUMAN' ? 'Zadanie czeka na decyzję człowieka.' : task.status === 'WAITING_LOCAL' ? 'Zadanie czeka na połączenie z lokalnym urządzeniem.' : 'Zadanie nie zostało zakończone.'),
           response,
           task,
         }]);
@@ -234,7 +234,7 @@ export default function Workspace() {
     decideTask.mutate({ planId, data: { decision, idempotencyKey: crypto.randomUUID(), ttlMs: 60_000 } }, {
       onSuccess: (task) => setMessages((current) => current.map((item) => item.task?.planId === planId ? {
         ...item,
-        content: task.finalResult?.reply ?? (task.status === 'WAITING_HUMAN' ? 'Zadanie nadal czeka na decyzję człowieka.' : task.status === 'FAILED' ? 'Zadanie zostało odrzucone.' : 'Zadanie zostało wznowione.'),
+        content: task.finalResult?.reply ?? (task.status === 'WAITING_HUMAN' ? 'Zadanie nadal czeka na decyzję człowieka.' : task.status === 'WAITING_LOCAL' ? 'Zadanie nadal czeka na lokalne urządzenie.' : task.status === 'FAILED' ? 'Zadanie zostało odrzucone.' : 'Zadanie zostało wznowione.'),
         response: task.finalResult ?? item.response,
         task,
       } : item)),
@@ -248,7 +248,7 @@ export default function Workspace() {
         void humanActionsQuery.refetch();
         setMessages((current) => current.map((item) => item.task?.planId === task.planId ? {
           ...item,
-          content: task.finalResult?.reply ?? (task.status === 'WAITING_HUMAN' ? 'Zadanie nadal czeka na czynność człowieka.' : task.status === 'FAILED' ? 'Nie udało się wznowić zadania.' : 'Wynik czynności przekazano agentowi. Zadanie zostało wznowione.'),
+          content: task.finalResult?.reply ?? (task.status === 'WAITING_HUMAN' ? 'Zadanie nadal czeka na czynność człowieka.' : task.status === 'WAITING_LOCAL' ? 'Zadanie nadal czeka na lokalne urządzenie.' : task.status === 'FAILED' ? 'Nie udało się wznowić zadania.' : 'Wynik czynności przekazano agentowi. Zadanie zostało wznowione.'),
           response: task.finalResult ?? item.response,
           task,
         } : item));

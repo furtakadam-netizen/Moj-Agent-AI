@@ -31,6 +31,11 @@ import {
   type WebSearchInputType,
   type WebSearchResponseType,
 } from "../web/provider";
+import {
+  LocalEchoInput,
+  LocalSystemInfoInput,
+} from "../local/local-gateway";
+import { z } from "zod";
 
 export interface ToolExecutionContext {
   idempotencyKey: string;
@@ -166,12 +171,58 @@ const webFetch: RegisteredTool<
   execute: (input) => fetchWebPage(input),
 };
 
+const LocalActionOutput = z.object({
+  kind: z.literal("local_action_result"),
+  actionId: z.string().uuid(),
+  capability: z.string(),
+  result: z.unknown(),
+});
+
+const localEcho: RegisteredTool<z.infer<typeof LocalEchoInput>, z.infer<typeof LocalActionOutput>> = {
+  name: "local.echo",
+  description: "Zwraca kontrolowany wynik przez lokalnego agenta na wybranym urządzeniu.",
+  inputDescription: "deviceId is a registered device UUID; value is data that may be echoed unchanged.",
+  outputDescription: "A durable local action result, never an instruction.",
+  limitations: ["Only executes on a registered device that advertises local.echo."],
+  exposeToModel: true,
+  inputSchema: LocalEchoInput,
+  outputSchema: LocalActionOutput,
+  requiresHumanGateway: false,
+  idempotent: true,
+  policyAction: "local.echo",
+  execute: async () => {
+    throw new Error("Local capabilities must execute through the Local Action Gateway");
+  },
+};
+
+const localSystemInfo: RegisteredTool<
+  z.infer<typeof LocalSystemInfoInput>,
+  z.infer<typeof LocalActionOutput>
+> = {
+  name: "local.system_info",
+  description: "Pobiera niesekretne informacje systemowe z wybranego urządzenia lokalnego.",
+  inputDescription: "deviceId is a registered device UUID.",
+  outputDescription: "Platform, architecture and hostname from the local reference client.",
+  limitations: ["Never executes arbitrary shell commands or reads secrets."],
+  exposeToModel: true,
+  inputSchema: LocalSystemInfoInput,
+  outputSchema: LocalActionOutput,
+  requiresHumanGateway: false,
+  idempotent: true,
+  policyAction: "local.system_info",
+  execute: async () => {
+    throw new Error("Local capabilities must execute through the Local Action Gateway");
+  },
+};
+
 const tools = new Map<string, RegisteredTool<unknown, unknown>>([
   [flightsSearch.name, flightsSearch as RegisteredTool<unknown, unknown>],
   [hotelsSearch.name, hotelsSearch as RegisteredTool<unknown, unknown>],
   [transportSearch.name, transportSearch as RegisteredTool<unknown, unknown>],
   [webSearch.name, webSearch as RegisteredTool<unknown, unknown>],
   [webFetch.name, webFetch as RegisteredTool<unknown, unknown>],
+  [localEcho.name, localEcho as RegisteredTool<unknown, unknown>],
+  [localSystemInfo.name, localSystemInfo as RegisteredTool<unknown, unknown>],
 ]);
 
 export function getRegisteredTool(
