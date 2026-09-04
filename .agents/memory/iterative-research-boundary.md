@@ -14,3 +14,9 @@ Gdy żądanie jawnie wymienia kilka rynków, pricing i availability muszą być 
 **Why:** Jeden ogólny slot `location` oraz wspólne query mogą oznaczyć źródło jako częściowe bez informacji, czy brakuje PL, NL czy obu; z kolei literalne `price` odrzuca poprawne dane typu `899 EUR`.
 
 **How to apply:** Rozwijaj sloty tylko wtedy, gdy użytkownik podał konkretne rynki i wymaga ceny/dostępności. Zachowaj globalny budżet i stagnation threshold; niedopasowane wyniki mają pozostać częściowe, a nie być sztucznie potwierdzane.
+
+Modelowa decyzja `final` nie może zakończyć researchu, jeśli stan nie ma pełnego coverage; deterministic fallback musi wtedy wykonać kolejny krok albo zwrócić `PARTIAL_RESULT`. Po pełnym coverage brak syntezy może użyć tylko jawnego, ograniczonego wyniku wyprowadzonego z pobranych stron.
+
+**Why:** Model potrafi zakończyć pętlę po samym wyszukaniu, a quota failure podczas syntezy nie powinien ani tworzyć fałszywego COMPLETE, ani wymuszać udawanej decyzji modelowej.
+
+**How to apply:** Weryfikuj coverage przed utworzeniem syntezy; jeśli wszystkie evidence requirements są potwierdzone, fallback może wybrać najlepiej udokumentowaną opcję i wypisać fakty/źródła, bez uzupełniania brakujących parametrów.

@@ -1070,6 +1070,30 @@ const deterministicDecision = (
   };
 };
 
+const enforceResearchCoverage = (
+  context: ModelDecisionContext,
+  generated: GeneratedModelDecision,
+): GeneratedModelDecision => {
+  if (
+    generated.decision.decision !== "final" ||
+    !isWebResearchRequest(context.originalRequest)
+  ) {
+    return generated;
+  }
+  const state = evaluateResearchState(context);
+  if (state.stopReason === "complete") return generated;
+  const decision = deterministicDecision(context);
+  return {
+    decision: {
+      ...decision,
+      reason:
+        `${decision.reason} ` +
+        "Odrzucono finalizację przed potwierdzeniem wszystkich wymagań evidence.",
+    },
+    source: "fallback",
+  };
+};
+
 const fallbackDecision = (
   context: ModelDecisionContext,
   cause: string,
@@ -1100,10 +1124,10 @@ export async function generateModelDecision(
   context: ModelDecisionContext,
 ): Promise<GeneratedModelDecision> {
   if (decisionOverride) {
-    return {
+    return enforceResearchCoverage(context, {
       decision: parseModelDecision(await decisionOverride(context)),
       source: "model",
-    };
+    });
   }
   const apiKey = modelApiKey();
   if (!apiKey) {
@@ -1227,7 +1251,10 @@ export async function generateModelDecision(
       throw new ModelDecisionValidationError("Model returned an empty decision");
     }
     const parsed = JSON.parse(content) as unknown;
-    return { decision: parseModelDecision(parsed), source: "model" };
+    return enforceResearchCoverage(context, {
+      decision: parseModelDecision(parsed),
+      source: "model",
+    });
   } catch (error) {
     return fallbackDecision(
       context,
@@ -1288,10 +1315,107 @@ export interface TaskSynthesisContext {
   }>;
 }
 
+const DERIVED_OUTPUT_REQUEST_PATTERN =
+  /\b(poleć\w*|rekomend\w*|wybierz\w*|najlepsz\w*|ranking|rankingu|choice|recommend\w*|best|top)\b/i;
+
+const synthesisResearchState = (
+  context: TaskSynthesisContext,
+): ResearchStateSummary | undefined =>
+  isWebResearchRequest(context.originalRequest)
+    ? evaluateResearchState({
+        originalRequest: context.originalRequest,
+        plan: [],
+        memory: context.memory,
+        stepResults: context.stepResults,
+      })
+    : undefined;
+
+const extractedPrice = (text: string): string | undefined =>
+  text.match(
+    /(?:€|\$|£)\s?\d[\d\s.,]*|\d[\d\s.,]{0,12}\s?(?:€|\$|£|eur|euro|pln|usd|zł|zl)\b/i,
+  )?.[0]?.trim();
+
+const deterministicWebDerivedOutput = (
+  context: TaskSynthesisContext,
+  state: ResearchStateSummary,
+): string | undefined => {
+  if (
+    !DERIVED_OUTPUT_REQUEST_PATTERN.test(context.originalRequest) ||
+    state.stopReason !== "complete"
+  ) {
+    return undefined;
+  }
+
+  const candidates = context.stepResults
+    .filter(
+      (step) =>
+        step.toolName === "web.fetch" &&
+        asResultRecord(step.result)?.text &&
+        String(asResultRecord(step.result)?.text).trim().length >= 40,
+    )
+    .map((step) => {
+      const record = asResultRecord(step.result) ?? {};
+      const text = String(record.text ?? "");
+      const signals = [
+        /\bram\b/i,
+        /\b(?:512\s*gb|1\s*tb)\b/i,
+        /\b(?:price|pricing|cena|eur|euro|pln|zł|zl|€|\$|£)\b/i,
+        /\b(?:available|availability|dostęp\w*|in stock|na stanie)\b/i,
+        /\b(?:specification|specyfik\w*|display|screen|camera|battery|processor)\b/i,
+      ].filter((pattern) => pattern.test(text)).length;
+      return {
+        title: String(record.title ?? "Zweryfikowane źródło"),
+        url: String(record.url ?? ""),
+        text,
+        signals,
+        price: extractedPrice(text),
+      };
+    })
+    .filter((candidate) => candidate.url.startsWith("http"))
+    .sort(
+      (left, right) =>
+        right.signals - left.signals ||
+        (left.price ? 0 : 1) - (right.price ? 0 : 1),
+    );
+
+  const best = candidates[0];
+  if (!best) return undefined;
+
+  const facts = [
+    best.price ? `potwierdzona cena: ${best.price}` : undefined,
+    /\bram\b/i.test(best.text) ? "źródło zawiera informację o RAM" : undefined,
+    /\b(?:512\s*gb|1\s*tb)\b/i.test(best.text)
+      ? "źródło zawiera wariant 512 GB lub 1 TB"
+      : undefined,
+    /\b(?:available|availability|dostęp\w*|in stock|na stanie)\b/i.test(best.text)
+      ? "źródło zawiera informację o dostępności"
+      : undefined,
+  ].filter((fact): fact is string => Boolean(fact));
+  const sources = candidates
+    .slice(0, 5)
+    .map((candidate) => `${candidate.title} — ${candidate.url}`)
+    .join("; ");
+
+  return [
+    "Deterministyczny wynik oparty wyłącznie na potwierdzonym evidence; bez syntezy modelowej.",
+    `Najlepiej udokumentowana opcja: ${best.title} — ${best.url}.`,
+    facts.length > 0
+      ? `Uzasadnienie: ${facts.join(", ")}.`
+      : "Uzasadnienie: źródło ma najszersze potwierdzone pokrycie wymaganych faktów.",
+    "Nie uzupełniam parametrów, których nie ma w pobranych źródłach.",
+    `Źródła: ${sources}.`,
+  ].join(" ");
+};
+
 function fallbackSynthesis(context: TaskSynthesisContext): string {
   if (context.stepResults.length === 0 && context.modelResponse) {
     return context.modelResponse;
   }
+  const researchState = synthesisResearchState(context);
+  const derivedOutput = researchState
+    ? deterministicWebDerivedOutput(context, researchState)
+    : undefined;
+  if (derivedOutput) return derivedOutput;
   const flightStep = context.stepResults.find(
     (step) => step.toolName === "flights.search",
   );
@@ -1467,7 +1591,28 @@ export async function generateTaskSynthesis(
         }),
       },
     );
-    if (!response.ok) throw await createOpenAIProviderError(response);
+    if (!response.ok) {
+      const providerError = await createOpenAIProviderError(response);
+      if (
+        isPermanentQuotaError(
+          providerError.providerType,
+          providerError.providerCode,
+        )
+      ) {
+        const researchState = synthesisResearchState(context);
+        if (!researchState || researchState.stopReason === "complete") {
+          return {
+            reply: fallbackSynthesis(context),
+            intent: "general",
+            toolResults: [],
+            memoryUsed: 0,
+            memoryPolicy:
+              "Nie użyto syntezy modelowej; wynik wyprowadzono wyłącznie z potwierdzonego evidence.",
+          };
+        }
+      }
+      throw providerError;
+    }
     const payload = (await response.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
     };
