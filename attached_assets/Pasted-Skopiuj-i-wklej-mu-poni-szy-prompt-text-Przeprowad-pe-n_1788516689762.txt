@@ -1,0 +1,66 @@
+Skopiuj i wklej mu poniższy prompt:
+
+```text
+Przeprowadź pełną diagnostykę problemu z providerem OpenAI. Nie zmieniaj kodu, architektury ani fallbacku i nie uruchamiaj pełnego przepływu MODEL → TOOL → RESULT → MODEL, dopóki test autoryzacji nie zwróci HTTP 2xx.
+
+Kontekst:
+- Źródło sekretu: OPENAI_API_KEY
+- Klucz jest obecny: tak
+- Endpoint: https://api.openai.com/v1/chat/completions
+- Model: gpt-5.4-mini
+- Dotychczasowy wynik: HTTP 401, kod invalid_api_key
+- Nagłówek: Authorization: Bearer <sekret>
+- Według konfiguracji endpoint i format nagłówka są prawidłowe.
+
+Sprawdź dokładnie:
+
+1. Czy proces używa aktualnej wartości OPENAI_API_KEY, a nie starego sekretu z cache, poprzedniego deploymentu lub innego środowiska.
+2. Czy sekret nie zawiera:
+   - cudzysłowów,
+   - prefiksu „Bearer ”,
+   - spacji,
+   - znaków nowej linii,
+   - dodatkowych znaków na początku lub końcu.
+   Nie wyświetlaj sekretu ani jego pełnej wartości. Możesz podać wyłącznie bezpieczne metadane, np. długość, obecność białych znaków oraz zamaskowany początek/koniec.
+3. Czy konfiguracja efektywna w runtime wskazuje na:
+   - OPENAI_BASE_URL=https://api.openai.com/v1
+   - OPENAI_API_KEY z właściwego źródła
+   - OPENAI_MODEL=gpt-5.4-mini
+4. Wykonaj z tego samego środowiska i przy użyciu tego samego sekretu test:
+   GET https://api.openai.com/v1/models
+   z nagłówkiem:
+   Authorization: Bearer ${OPENAI_API_KEY}
+5. Jeśli test zwróci HTTP 2xx, wykonaj minimalne żądanie do:
+   POST https://api.openai.com/v1/chat/completions
+   z modelem gpt-5.4-mini i krótkim komunikatem testowym.
+6. Jeśli nadal wystąpi błąd, określ, czy problem dotyczy:
+   - wartości sekretu,
+   - niewłaściwego środowiska,
+   - cache lub braku restartu,
+   - innego providera,
+   - base URL,
+   - uprawnień projektu/konta,
+   - niedostępności modelu.
+7. Nie ujawniaj sekretu, tokenów, pełnych nagłówków ani danych wrażliwych w odpowiedzi.
+8. Nie deklaruj sukcesu na podstawie samej obecności zmiennej. Podaj rzeczywisty status HTTP, kod błędu i wynik każdego testu.
+
+Zwróć raport w tym formacie:
+
+Źródło sekretu:
+Runtime/środowisko:
+OPENAI_BASE_URL:
+OPENAI_MODEL:
+Sekret obecny:
+Bezpieczna walidacja formatu sekretu:
+Wynik GET /v1/models:
+Wynik POST /v1/chat/completions:
+HTTP:
+Kod błędu:
+Diagnoza:
+Zalecane działanie:
+Czy można uruchomić pełny przepływ: TAK/NIE
+
+Jeżeli test zakończy się błędem, nie zmieniaj konfiguracji samodzielnie — tylko wskaż dokładną przyczynę i następny krok.
+```
+
+Wklej mi potem jego odpowiedź, ale przed wysłaniem usuń ewentualne sekrety, tokeny i pełne wartości nagłówków.
