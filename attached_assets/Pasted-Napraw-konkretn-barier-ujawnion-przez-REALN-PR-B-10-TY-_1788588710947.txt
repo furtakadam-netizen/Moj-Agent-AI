@@ -1,0 +1,448 @@
+Napraw konkretną barierę ujawnioną przez REALNĄ PRÓBĘ 10.
+
+TY PISZESZ KOD.
+MY TESTUJEMY.
+
+Po implementacji:
+
+* minimalny typecheck/compile;
+* git diff --check;
+* raport;
+* STOP.
+
+NIE wykonuj testów funkcjonalnych ani live web.
+
+REALNY WYNIK PRÓBY 10
+
+Synthesis Gate nadal działał:
+
+* brak właściwego final.synthesis;
+* brak fałszywego COMPLETED;
+* obecne research.continue;
+* wynik końcowy częściowy.
+
+ResearchState:
+
+CONFIRMED:
+
+* sources
+
+PARTIAL:
+
+* comparison/factual comparison inputs;
+* candidate_evidence;
+* price@NL.
+
+MISSING:
+
+* specification;
+* price@PL;
+* availability@PL;
+* availability@NL.
+
+Research zakończył się:
+
+reason=stagnation
+research actions=5
+stagnation=2
+
+Ale najważniejszy błąd wystąpił wcześniej.
+
+KRYTYCZNY BŁĄD
+
+Query expansion/source discovery wygenerowało query, które po konstrukcji/normalizacji utraciło właściwy SUBJECT/CANDIDATE.
+
+W praktyce wyszukiwarka dostała zapytanie prowadzące do wyników dla słowa:
+
+specific
+
+Rezultat:
+
+* SPECIFIC karma dla zwierząt;
+* Merriam-Webster „specific”;
+* Cambridge Dictionary;
+* Wikipedia;
+* Medpets;
+* inne całkowicie niezwiązane źródła.
+
+Agent następnie wykonał nawet fetch:
+
+https://www.specific-diets.nl/
+
+czyli źródła kompletnie niezwiązanego z celem Samsunga.
+
+To jest obecna bariera.
+
+GŁÓWNA ZASADA
+
+ŻADNE RESEARCH QUERY NIE MOŻE UTRACIĆ SUBJECT BINDING.
+
+Query może zmienić:
+
+* requirement;
+* market;
+* source strategy;
+* candidate;
+* szczegół techniczny.
+
+Ale musi nadal jednoznacznie wskazywać, CZEGO dotyczy research.
+
+SUBJECT-PRESERVING QUERY
+
+Wprowadź minimalną reprezentację subject anchor.
+
+Dopasuj do istniejącego kodu, np. logicznie:
+
+ResearchSubject
+
+zawierający wystarczający identyfikator badanego przedmiotu.
+
+Może pochodzić z:
+
+1. konkretnego current candidate, jeśli istnieje;
+2. rozpoznanego entity/product family z original USER GOAL;
+3. minimalnego bezpiecznego subject anchor z original goal.
+
+Dla przykładu:
+
+jeśli candidate istnieje:
+
+Samsung Galaxy S26 Ultra
+
+jest lepszym anchor niż samo:
+
+Samsung.
+
+Jeśli candidate jeszcze nie istnieje:
+
+query nadal musi zachować przynajmniej coś równoważnego:
+
+Samsung smartphone
+
+a nie:
+
+specific.
+
+PRIORYTET ELEMENTÓW QUERY
+
+Przy limicie długości query NIE obcinaj elementów przypadkowo.
+
+Priorytet zachowania:
+
+1. SUBJECT/CANDIDATE — obowiązkowy;
+2. REQUIREMENT — obowiązkowy;
+3. MARKET — obowiązkowy dla market-specific slot;
+4. najważniejsze factual terms;
+5. source strategy;
+6. dodatkowe słowa pomocnicze.
+
+Jeżeli trzeba skrócić query:
+
+najpierw usuń elementy z końca tej hierarchii.
+
+Nigdy subject.
+
+POST-NORMALIZATION VALIDATION
+
+To jest obowiązkowe.
+
+Po:
+
+* budowaniu query;
+* normalizacji;
+* skracaniu;
+* dedup preparation;
+
+ponownie sprawdź gotowe query.
+
+Nie wystarczy zweryfikować strukturę przed normalizacją.
+
+Finalne query wysyłane do web.search musi przejść:
+
+validateFinalResearchQuery(...)
+
+lub odpowiednik.
+
+WARUNKI FINAL QUERY
+
+Final query musi zachowywać:
+
+Zawsze
+
+SUBJECT BINDING.
+
+Market-specific target
+
+SUBJECT
++
+REQUIREMENT
++
+MARKET.
+
+Candidate-specific target
+
+CANDIDATE
++
+REQUIREMENT
++
+MARKET, jeśli wymagany.
+
+candidate discovery
+
+PRODUCT FAMILY / ENTITY
++
+DISCOVERY INTENT.
+
+Nie pozwalaj na query składające się wyłącznie z:
+
+* specific;
+* official;
+* store;
+* price;
+* availability;
+* product;
+* technical;
+* innych generycznych strategy words.
+
+INVALID QUERY
+
+Jeżeli po normalizacji query straciło subject:
+
+NIE wykonuj web.search.
+
+Nie zużywaj research action.
+
+Spróbuj:
+
+1. odbudować query z subject anchor;
+2. użyć krótszej strategii;
+3. przejść do następnego poprawnego wariantu.
+
+Jeżeli żadnego poprawnego query nie można zbudować:
+
+dopiero wtedy przejdź do innego requirement/candidate.
+
+SOURCE RELEVANCE GUARD
+
+Dodaj również minimalny guard przed web.fetch.
+
+Wynik wyszukiwania powinien posiadać minimalne SUBJECT RELEVANCE względem aktualnego research target.
+
+Dla targeted research:
+
+jeżeli title + URL + snippet nie zawierają żadnego wiarygodnego związku z:
+
+* candidate;
+* product family;
+* entity/subject;
+
+nie wybieraj go do fetch tylko dlatego, że:
+
+* domena jest nowa;
+* market się zgadza;
+* URL jest nowy;
+* strategy term pasuje.
+
+Próba 10 nie może ponownie doprowadzić do:
+
+Samsung research
+→ SPECIFIC pet food
+→ fetch.
+
+NIE RÓB Z TEGO DUŻEGO SEMANTYCZNEGO SYSTEMU
+
+Minimalna heurystyka wystarczy.
+
+Nie dodawaj:
+
+* embeddings;
+* vector DB;
+* LLM classifier;
+* ontology;
+* frameworka entity resolution.
+
+Wykorzystaj informacje, które system już posiada:
+
+* originalRequest;
+* current candidate;
+* ResearchActionTarget;
+* title;
+* URL;
+* snippet.
+
+CANDIDATE
+
+Jeżeli istnieje konkretny candidate:
+
+jego nazwa powinna mieć najwyższy priorytet jako subject anchor.
+
+Jeżeli candidate zmienia się przez candidate discovery:
+
+nowy candidate może stać się nowym anchor.
+
+Ale system musi zachować przynajmniej nadrzędną entity/product-family continuity z USER GOAL.
+
+ORIGINAL USER GOAL
+
+Original USER GOAL pozostaje źródłem prawdy.
+
+Goal NIE jest search query.
+
+Nie wracamy do kopiowania całego promptu użytkownika do wyszukiwarki.
+
+Z goal wyciągamy tylko minimalny stabilny subject anchor.
+
+STAGNATION
+
+Wadliwe query, które nie przejdzie final validation:
+
+NIE powinno zwiększać stagnation.
+
+Nie było rzeczywistą próbą zdobycia evidence.
+
+Podobnie odrzucony przed fetch całkowicie niepowiązany result nie powinien być traktowany jak sensowna próba coverage.
+
+Nie zmieniaj threshold.
+
+Nadal:
+
+stagnation = 2
+
+Ale licz tylko realne research actions.
+
+ZACHOWAJ SOURCE DISCOVERY RECOVERY
+
+Nie cofaj poprawki z próby 9.
+
+Nadal ma działać:
+
+current requirement
+→ alternate query
+→ alternate source strategy
+→ next MISSING
+→ candidate discovery
+→ dopiero terminal.
+
+Tylko wszystkie te query muszą zachować subject.
+
+ZACHOWAJ SYNTHESIS GATE
+
+Bez zmian:
+
+RESEARCH
+→ REQUIRED EVIDENCE CONFIRMED
+→ SYNTHESIS
+→ FINAL.
+
+Nie przywracaj statycznej synthesis.
+
+ZACHOWAJ
+
+Nie osłabiaj:
+
+* ResearchState;
+* Goal ≠ Search Query;
+* specification;
+* candidate_evidence;
+* Market-Bound Evidence;
+* ResearchActionTarget;
+* Targeted Query Enforcement;
+* Targeted Missing-Evidence Recovery;
+* Source Discovery Recovery;
+* Autonomous Barrier Recovery;
+* query/URL dedup;
+* low-value source handling;
+* replay completion guard;
+* DERIVED_OUTPUT;
+* Human Gateway.
+
+BUDŻETY
+
+Bez zmian:
+
+* global research actions = 8;
+* attempts/slot = 3;
+* stagnation threshold = 2.
+
+Nie zwiększaj budżetu.
+
+NIE RUSZAJ
+
+Nie zmieniaj:
+
+* Android/Local Agent;
+* Gmail;
+* UI;
+* Policy Engine;
+* OpenAI quota handling;
+* Model-to-Model Gateway;
+* Lessons/Self-Improvement;
+* globalnej architektury.
+
+NIE TESTUJ
+
+Po implementacji WYŁĄCZNIE:
+
+* minimalny typecheck/compile;
+* git diff --check.
+
+NIE wykonuj:
+
+* próby 11;
+* Samsunga;
+* live web;
+* web.search;
+* web.fetch;
+* E2E;
+* mock/controlled tests;
+* pełnego suite;
+* szerokiego audytu.
+
+RAPORT
+
+Podaj:
+
+1. dokładnie jakie query zostało zdegradowane do specific w próbie 10;
+2. gdzie nastąpiła utrata subject;
+3. czy winny był query builder, normalizer, truncation czy ich kombinacja;
+4. skąd teraz pochodzi subject anchor;
+5. jaki jest priorytet candidate względem product family;
+6. jak query jest skracane bez utraty subject;
+7. gdzie wykonywana jest final post-normalization validation;
+8. jakie warunki musi spełnić każde final query;
+9. co dzieje się z query, które straci subject;
+10. czy invalid query zużywa research budget;
+11. czy invalid query zwiększa stagnation;
+12. jak source relevance guard blokuje niepowiązany fetch;
+13. czy specific-diets.nl zostałoby teraz odrzucone przed fetch;
+14. jak candidate discovery zachowuje nadrzędny subject;
+15. czy Source Discovery Recovery pozostało aktywne;
+16. czy Synthesis Gate pozostał aktywny;
+17. czy Market-Bound Evidence pozostało bez osłabienia;
+18. czy candidate_evidence pozostało bez osłabienia;
+19. czy budżety nadal wynoszą 8/3/2;
+20. jakie pliki zmieniłeś;
+21. potwierdzenie braku testów funkcjonalnych;
+22. czy MY możemy wykonać próbę 11.
+
+Po raporcie STOP.
+
+KLUCZOWA ZASADA
+
+QUERY MOŻE ZMIENIĆ STRATEGIĘ, ALE NIE MOŻE ZAPOMNIEĆ, CZEGO SZUKA.
+
+Prawidłowo:
+
+SUBJECT
+
+* REQUIREMENT
+* MARKET
+* STRATEGY
+
+Nieprawidłowo:
+
+STRATEGY WORD
+→ search
+→ przypadkowy internet
+→ fetch
+→ stagnation.
