@@ -1,0 +1,75 @@
+import { CapabilityRegistry } from "./capability-registry";
+import type {
+  CapabilityContext,
+  CapabilityDefinition,
+} from "./capability-types";
+
+export type CapabilitySelection =
+  | string
+  | {
+      capability: string;
+      providerId?: string;
+      provider?: string;
+    };
+
+export type CapabilityRoute = {
+  capability: string;
+  providerId: string;
+  definition: CapabilityDefinition<unknown, unknown>;
+};
+
+const selectionParts = (
+  selection: CapabilitySelection,
+): { capability: string; providerId?: string } => {
+  if (typeof selection === "string") return { capability: selection };
+  if (
+    selection.providerId &&
+    selection.provider &&
+    selection.providerId !== selection.provider
+  ) {
+    throw new Error("Capability selection has conflicting provider ids");
+  }
+  const providerId = selection.providerId ?? selection.provider;
+  if (providerId !== undefined && providerId.trim().length === 0) {
+    throw new Error("Capability selection provider id must not be empty");
+  }
+  return {
+    capability: selection.capability,
+    providerId,
+  };
+};
+
+/**
+ * Resolves a logical capability to exactly one usable provider.
+ *
+ * No provider is guessed when several are usable. Callers may make the
+ * selection deterministic by supplying a providerId.
+ */
+export class CapabilityRouter {
+  constructor(private readonly registry: CapabilityRegistry) {}
+
+  async resolve(
+    selection: CapabilitySelection,
+    context: CapabilityContext,
+  ): Promise<CapabilityRoute> {
+    const parts = selectionParts(selection);
+    return this.registry.resolve(
+      parts.capability,
+      context,
+      parts.providerId,
+    );
+  }
+
+  async execute(
+    selection: CapabilitySelection,
+    input: unknown,
+    context: CapabilityContext,
+  ): Promise<unknown> {
+    const route = await this.resolve(selection, context);
+    return route.definition.execute(input, context);
+  }
+}
+
+export const createCapabilityRouter = (
+  registry: CapabilityRegistry,
+): CapabilityRouter => new CapabilityRouter(registry);

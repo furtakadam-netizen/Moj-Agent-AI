@@ -9,6 +9,11 @@ import {
   webSearchCapability,
 } from "./capability-adapters";
 import { CapabilityRegistry } from "./capability-registry";
+import {
+  AmbiguousCapabilityError,
+  CapabilityUnavailableError,
+} from "./capability-registry";
+import { CapabilityRouter } from "./capability-router";
 import type {
   CapabilityContext,
   CapabilityDefinition,
@@ -75,11 +80,10 @@ test("CapabilityRegistry fails closed and adapters delegate through Action Gatew
 
   const defaultRegistry = createDefaultCapabilityRegistry();
   const available = await defaultRegistry.listAvailable(context());
-  assert.deepEqual(available.map((capability) => capability.name).slice(0, 3), [
-    "web.search",
-    "web.fetch",
-    "human.action",
-  ]);
+  assert.deepEqual(
+    available.map((capability) => capability.name).slice(0, 3),
+    ["web.search", "web.fetch", "human.action"],
+  );
 
   const delegated = await defaultRegistry.execute(
     "web.search",
@@ -108,4 +112,141 @@ test("foundation adapters preserve the existing tool names and risk boundaries",
   assert.equal(webFetchCapability.risk, "low");
   assert.equal(humanActionCapability.risk, "high");
   assert.equal(modelConsultCapability.risk, "medium");
+});
+
+test("CapabilityRouter selects an explicit provider and fails closed on ambiguity", async () => {
+  const registry = new CapabilityRegistry();
+  const calls: string[] = [];
+  const provider = (providerId: string, usable: boolean): CapabilityDefinition<
+    unknown,
+    unknown
+  > => ({
+    name: "test.search",
+    providerId,
+    description: providerId,
+    risk: "low",
+    async isUsable() {
+      return usable;
+    },
+    async execute() {
+      calls.push(providerId);
+      return providerId;
+    },
+  });
+  registry.register(provider("first", true));
+  registry.register(provider("second", true));
+  const router = new CapabilityRouter(registry);
+
+  await assert.rejects(
+    router.resolve("test.search", context()),
+    (error: unknown) =>
+      error instanceof AmbiguousCapabilityError &&
+      error.message.includes("first") &&
+      error.message.includes("second"),
+  );
+  const selected = await router.resolve(
+    { capability: "test.search", providerId: "second" },
+    context(),
+  );
+  assert.equal(selected.providerId, "second");
+  assert.equal(
+    await router.execute(
+      { capability: "test.search", providerId: "second" },
+      {},
+      context(),
+    ),
+    "second",
+  );
+  assert.deepEqual(calls, ["second"]);
+});
+
+test("CapabilityRouter treats unavailable providers and broken discovery as unavailable", async () => {
+  const registry = new CapabilityRegistry();
+  registry.register({
+    name: "test.unavailable",
+    providerId: "offline",
+    description: "offline",
+    risk: "low",
+    async isUsable() {
+      return false;
+    },
+    async execute() {
+      throw new Error("must not execute");
+    },
+  });
+  registry.register({
+    name: "test.broken",
+    providerId: "broken",
+    description: "broken",
+    risk: "low",
+    async isUsable() {
+      throw new Error("discovery failed");
+    },
+    async execute() {
+      throw new Error("must not execute");
+    },
+  });
+  const router = new CapabilityRouter(registry);
+  await assert.rejects(
+    router.resolve("test.unavailable", context()),
+    CapabilityUnavailableError,
+  );
+  await assert.rejects(
+    router.resolve(
+      { capability: "test.broken", provider: "broken" },
+      context(),
+    ),
+    CapabilityUnavailableError,
+  );
+  await assert.rejects(
+    router.resolve("test.missing", context()),
+    CapabilityUnavailableError,
+  );
+});
+
+test("human.action adapter preserves Human Gateway continuation", async () => {
+  let requested: {
+    instruction: string;
+    reason: string;
+    expectedResult: string;
+  } | null = null;
+  const policy = evaluateActionPolicy("plan.human.action");
+  if (policy.decision !== "allow") throw new Error("human action policy must allow");
+  const humanContext: CapabilityContext = {
+    ...context(),
+    policyGrant: policy.grant,
+    actionGateway: {
+      ...context().actionGateway,
+      async executeHumanAction(input) {
+        requested = {
+          instruction: input.instruction,
+          reason: input.reason,
+          expectedResult: input.expectedResult,
+        };
+        const error = new Error("CAPTCHA is required");
+        error.name = "CorrectionRequiredError";
+        throw error;
+      },
+    },
+  };
+  const registry = createDefaultCapabilityRegistry();
+  const result = await new CapabilityRouter(registry).execute(
+    "human.action",
+    {
+      instruction: "Otwórz stronę i rozwiąż CAPTCHA",
+      reason: "Automatyczny dostęp został zablokowany",
+      expectedResult: "Strona jest dostępna",
+    },
+    humanContext,
+  );
+  assert.deepEqual(result, {
+    status: "human_required",
+    reason: "CAPTCHA is required",
+    requestedAction: "Otwórz stronę i rozwiąż CAPTCHA",
+  });
+  assert.deepEqual(requested, {
+    instruction: "Otwórz stronę i rozwiąż CAPTCHA",
+    reason: "Automatyczny dostęp został zablokowany",
+    expectedResult: "Strona jest dostępna",
+  });
 });

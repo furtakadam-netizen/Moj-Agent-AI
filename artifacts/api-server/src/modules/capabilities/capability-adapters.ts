@@ -24,6 +24,7 @@ const registeredToolCapability = (
   description: string,
 ): CapabilityDefinition<unknown, ToolCapabilityOutput> => ({
   name: toolName,
+  providerId: toolName,
   description,
   risk: "low",
   async isUsable(context) {
@@ -69,6 +70,7 @@ export const humanActionCapability: CapabilityDefinition<
   CapabilityResult<never>
 > = {
   name: "human.action",
+  providerId: "human-gateway",
   description:
     "Przekazuje konkretną barierę do Human Gateway i zwraca wynik po jej obsłudze.",
   risk: "high",

@@ -48,12 +48,18 @@ export interface CapabilityContext {
 }
 
 export interface CapabilityProvider<Input = unknown, Output = unknown> {
+  readonly providerId?: string;
   execute(input: Input, context: CapabilityContext): Promise<Output>;
 }
 
 export interface CapabilityDefinition<Input = unknown, Output = unknown>
   extends CapabilityProvider<Input, Output> {
   readonly name: string;
+  /**
+   * A stable identifier for one implementation of this capability.
+   * Definitions without one use the capability name as their provider id.
+   */
+  readonly providerId?: string;
   readonly description: string;
   readonly risk: CapabilityRisk;
   isUsable(context: CapabilityContext): Promise<boolean>;

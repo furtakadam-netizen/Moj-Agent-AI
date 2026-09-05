@@ -32,6 +32,7 @@ import {
 import {
   evaluateActionPolicy,
   grantActionAfterHumanApproval,
+  type PolicyGrant,
 } from "../policy/policy-engine";
 import {
   createPlanDraft,
@@ -62,8 +63,59 @@ import {
   nextAutonomousResearchQuery,
 } from "../ai/provider";
 import { WebAccessError } from "../web/provider";
+import {
+  createDefaultCapabilityRegistry,
+} from "../capabilities/capability-adapters";
+import { CapabilityRouter } from "../capabilities/capability-router";
+import type { CapabilityResult } from "../capabilities/capability-types";
 
 const OWNER_SCOPE = "anonymous";
+const capabilityRouter = new CapabilityRouter(createDefaultCapabilityRegistry());
+
+const capabilityActionGateway = {
+  executeRegisteredToolAction,
+  executeHumanAction,
+};
+
+async function executeRoutedWebTool(input: {
+  policyGrant: PolicyGrant;
+  idempotencyKey: string;
+  planId: string;
+  stepId: string;
+  tool: NonNullable<ReturnType<typeof getRegisteredTool>>;
+  toolInput: unknown;
+}) {
+  const routed = (await capabilityRouter.execute(
+    input.tool.name,
+    input.toolInput,
+    {
+      idempotencyKey: input.idempotencyKey,
+      planId: input.planId,
+      stepId: input.stepId,
+      policyGrant: input.policyGrant,
+      actionGateway: capabilityActionGateway,
+    },
+  )) as CapabilityResult<unknown>;
+  if (routed.status !== "completed") {
+    throw new TaskStateConflictError(
+      `Web capability did not complete: ${input.tool.name}`,
+    );
+  }
+  const evidence =
+    routed.evidence && typeof routed.evidence === "object"
+      ? (routed.evidence as Record<string, unknown>)
+      : {};
+  if (typeof evidence.actionId !== "string") {
+    throw new TaskStateConflictError(
+      `Web capability returned no action id: ${input.tool.name}`,
+    );
+  }
+  return {
+    result: routed.output,
+    actionId: evidence.actionId,
+    replayed: evidence.replayed === true,
+  };
+}
 
 export class TaskNotFoundError extends Error {
   constructor() {
@@ -971,14 +1023,25 @@ export async function runTaskPlan(
         });
         const policy = evaluateActionPolicy(tool.policyAction);
         if (policy.decision !== "allow") throw new PolicyBypassError();
-        const run = await executeRegisteredToolAction({
-          policyGrant: policy.grant,
-          idempotencyKey: `plan:${plan.id}:step:${next.id}`,
-          planId: plan.id,
-          stepId: next.id,
-          tool,
-          toolInput: parsedInput.data,
-        });
+        const actionKey = `plan:${plan.id}:step:${next.id}`;
+        const run =
+          tool.name === "web.search" || tool.name === "web.fetch"
+            ? await executeRoutedWebTool({
+                policyGrant: policy.grant,
+                idempotencyKey: actionKey,
+                planId: plan.id,
+                stepId: next.id,
+                tool,
+                toolInput: parsedInput.data,
+              })
+            : await executeRegisteredToolAction({
+                policyGrant: policy.grant,
+                idempotencyKey: actionKey,
+                planId: plan.id,
+                stepId: next.id,
+                tool,
+                toolInput: parsedInput.data,
+              });
         const [action] = await db
           .select({ attempts: agentActions.attempts })
           .from(agentActions)
