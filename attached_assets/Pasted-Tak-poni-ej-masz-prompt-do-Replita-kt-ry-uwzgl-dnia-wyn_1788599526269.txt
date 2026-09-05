@@ -1,0 +1,358 @@
+Tak — poniżej masz prompt do Replita, który uwzględnia wyniki analizy Agent Zero, OpenHands, Open Interpreter i Manus, ale nie każe robić wielkiego refactoru naraz. Ma wprowadzić tylko te elementy, które realnie wzmacniają nasz kierunek.
+
+Przeanalizowaliśmy istniejące projekty agentowe: OpenHands, Agent Zero, Open Interpreter i Manus.
+
+Nie kopiuj ich architektury 1:1 i nie przebudowuj całego projektu.
+
+Celem jest wykorzystanie tylko tych wzorców, które wzmacniają główne założenie Mojego Agenta AI:
+
+agent podejmuje decyzje
+system dobiera sposób wykonania
+człowiek jest capability do przełamywania barier
+agent po wykonaniu odzyskuje kontrolę i kontynuuje
+
+1. OpenHands — Capability Registry
+
+Najbardziej użyteczny wzorzec:
+
+oddzielić:
+
+jakiej capability potrzebuje agent
+
+od:
+
+który konkretny tool/provider ją wykona
+
+Dodaj lekką warstwę:
+
+CapabilityDefinition
+CapabilityContext
+CapabilityProvider
+CapabilityResult
+CapabilityRegistry
+
+Minimalny kontrakt:
+
+type CapabilityDefinition<I = unknown, O = unknown> = {
+  name: string;
+  description: string;
+  risk: "low" | "medium" | "high";
+  isUsable(ctx: CapabilityContext): Promise<boolean>;
+  execute(
+    input: I,
+    ctx: CapabilityContext
+  ): Promise<O>;
+};
+
+Registry ma:
+
+* rejestrować capability;
+* blokować duplikaty;
+* zwracać dostępne capability;
+* fail-closed przy błędzie isUsable();
+* nie wykonywać żadnej akcji poza istniejącym Action Gateway / Policy Engine.
+
+Na początek podłącz tylko istniejące:
+
+web.search
+web.fetch
+human.action
+
+Nie usuwaj obecnego Tool Registry.
+
+Capability Registry ma być kompatybilną warstwą nad istniejącymi narzędziami.
+
+2. Capability ≠ Tool
+
+Wprowadź możliwość opisania abstrakcyjnej capability, np.:
+
+web.research
+human.authenticate
+human.observe
+files.read
+memory.recall
+model.consult
+computer.interact
+
+Na tym etapie NIE implementuj wszystkich providerów.
+
+Chcemy jedynie, żeby architektura pozwalała później na:
+
+capability: web.research
+provider:
+- własne web.search/web.fetch
+- browser
+- external model
+- human gateway
+
+Agent ma wybierać potrzebę/capability.
+
+System ma dobierać wykonawcę.
+
+3. Human Gateway jako Capability Provider
+
+Nie traktuj Human Gateway jako osobnej ścieżki decyzyjnej.
+
+Przygotuj adapter:
+
+HumanCapabilityProvider
+
+Logika:
+
+agent zdecydował, czego potrzebuje
+→ capability nie może być wykonana cyfrowo
+→ Human Gateway
+→ człowiek dostaje konkretne zadanie
+→ człowiek wykonuje
+→ wynik wraca
+→ agent kontynuuje
+
+Człowiek NIE wybiera następnego kroku za agenta.
+
+4. Agent Zero — pamięć z provenance
+
+Nie wdrażaj jeszcze vector DB.
+
+Przygotuj jedynie model danych dla przyszłej pamięci:
+
+type MemoryEntry = {
+  id: string;
+  scope:
+    | "user"
+    | "project"
+    | "task"
+    | "capability"
+    | "lesson";
+  content: string;
+  source: {
+    type:
+      | "user"
+      | "tool"
+      | "agent"
+      | "human_action"
+      | "external_model";
+    reference?: string;
+  };
+  confidence: number;
+  status:
+    | "active"
+    | "stale"
+    | "superseded"
+    | "rejected";
+};
+
+Nie podłączaj jeszcze tego do głównej pamięci.
+
+To ma być kontrakt pod późniejszy etap.
+
+5. Lessons zamiast zapamiętywania wszystkiego
+
+Dodaj typ:
+
+type AgentLesson = {
+  situation: string;
+  failure: string;
+  correction: string;
+  appliesWhen: string[];
+  evidenceRefs: string[];
+  version: number;
+  confidence: number;
+};
+
+Na tym etapie nie twórz jeszcze automatycznego systemu uczenia.
+
+Chcemy jedynie przygotować strukturę do zapisywania sprawdzonych lekcji, np.:
+
+situation:
+product research z wieloma kwotami
+failure:
+rabat został uznany za cenę produktu
+correction:
+wymagaj semantycznego kontekstu ceny
+appliesWhen:
+web.research
+product.price
+
+6. Open Interpreter — wspólny Execution Contract
+
+Przygotuj wspólny kontrakt wykonania, który później będzie mógł obsługiwać:
+
+* server;
+* browser;
+* Android;
+* local computer;
+* Human Gateway.
+
+Np.:
+
+type ExecutionRequest = {
+  id: string;
+  capability: string;
+  action: string;
+  input: unknown;
+};
+type ExecutionResult =
+  | {
+      status: "completed";
+      output: unknown;
+      evidence?: unknown;
+    }
+  | {
+      status: "failed";
+      error: string;
+      retryable: boolean;
+    }
+  | {
+      status: "human_required";
+      reason: string;
+      requestedAction: string;
+    };
+
+Nie przepinaj jeszcze całego runnera na ten kontrakt.
+
+Ma być kompatybilny z obecnym Persistent Runner i Action Gateway.
+
+7. Manus / external agents
+
+Nie integruj Manus teraz.
+
+Przygotuj jedynie przyszły interfejs:
+
+interface ExternalModelProvider {
+  consult(request: ModelConsultRequest): Promise<ModelConsultResult>;
+}
+
+Docelowo:
+
+PRIMARY AGENT
+→ model.consult
+→ external model / Manus / GPT / Claude / inne
+→ odpowiedź
+→ PRIMARY AGENT sam ocenia wynik
+
+External model NIE może:
+
+* przejąć celu;
+* samodzielnie używać głównych tools;
+* oznaczyć zadania jako completed;
+* ominąć Policy Engine;
+* ominąć Evidence/Verification.
+
+8. Czego NIE robić
+
+Nie implementuj teraz:
+
+* multi-agent framework;
+* automatycznego tworzenia subagentów;
+* vector DB;
+* FAISS;
+* Manus API;
+* computer-use;
+* Android changes;
+* browser automation;
+* dynamic tool creation;
+* self-modifying code;
+* dużego refactoru orchestratora.
+
+Nie usuwaj ani nie osłabiaj:
+
+* Persistent Runner;
+* Action Gateway;
+* Policy Engine;
+* Evidence;
+* Verification;
+* Human Gateway;
+* ResearchState;
+* Completion/Synthesis Gate;
+* current Tool Registry.
+
+9. Główny invariant
+
+Architektura ma zmierzać do:
+
+GOAL
+↓
+PRIMARY AGENT
+↓
+potrzebna CAPABILITY
+↓
+Capability Registry / Router
+↓
+wybór PROVIDERA
+↓
+Policy / Action Gateway
+↓
+Execution
+↓
+Evidence
+↓
+Goal State
+↓
+CONTINUE / COMPLETE
+
+Jeżeli potrzebna jest czynność człowieka:
+
+PRIMARY AGENT
+↓
+human capability
+↓
+Human Gateway
+↓
+człowiek wykonuje
+↓
+result
+↓
+PRIMARY AGENT kontynuuje
+
+10. Zakres tej konkretnej zmiany
+
+W tej sesji wykonaj tylko FOUNDATION:
+
+1. Capability types;
+2. CapabilityRegistry;
+3. adaptery dla:
+    * web.search;
+    * web.fetch;
+    * human.action;
+4. MemoryEntry type;
+5. AgentLesson type;
+6. ExecutionRequest/ExecutionResult;
+7. ExternalModelProvider interface.
+
+Nie zmieniaj jeszcze runtime behavior agenta.
+
+Obecne działanie ma pozostać identyczne.
+
+11. Test
+
+Wykonaj tylko mały deterministyczny test:
+
+* registry rejestruje capability;
+* duplikat jest odrzucany;
+* unavailable capability nie trafia do available list;
+* wyjątek isUsable() daje unavailable;
+* web.search/web.fetch/human.action są dostępne przez adaptery;
+* wykonanie nadal przechodzi przez istniejące zabezpieczenia.
+
+Nie uruchamiaj live web.
+Nie uruchamiaj pełnego suite.
+Nie rób szerokiego audytu.
+
+RAPORT
+
+Podaj:
+
+1. zmienione pliki;
+2. strukturę nowych typów;
+3. jak istniejące tools zostały zmapowane;
+4. czy runtime behavior pozostało identyczne;
+5. czy Policy/Action Gateway/Persistent Runner pozostały nadrzędne;
+6. wynik focused testu;
+7. co będzie następnym minimalnym krokiem do prawdziwego Capability Routera;
+8. czy żadna ciężka zależność/framework nie została dodana.
+
+Po raporcie STOP.
+
+To jest lepsze niż kopiowanie gotowego Agenta Zero czy OpenHands, bo bierzemy ich dojrzałe wzorce, ale zachowujemy nasz własny rdzeń decyzyjny.
+
+Mój Agent AI — Replit⁠￼
