@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { Link } from 'wouter';
 import { useGetAgentStatus, useHealthCheck, useSearchFlights, useCreateAgentTask, useDecideAgentTask, useListHumanActions, useCompleteHumanAction, getGetAgentStatusQueryKey, getHealthCheckQueryKey, getListHumanActionsQueryKey } from '@workspace/api-client-react';
 import type { AgentMessageResponse, AgentTaskResponse, MemoryContext, FlightSearchResponse, HumanAction } from '@workspace/api-client-react';
-import { ArrowUp, CalendarDays, Check, ChevronDown, FileText, LoaderCircle, LockKeyhole, MessageSquareText, Plane, RefreshCw, Search, Send, SlidersHorizontal, Terminal, UserRound, X, Zap, Activity } from 'lucide-react';
+import { ArrowUp, CalendarDays, Check, ChevronDown, Copy, FileText, LoaderCircle, LockKeyhole, MessageSquareText, Plane, RefreshCw, Search, Send, SlidersHorizontal, Terminal, UserRound, X, Zap, Activity } from 'lucide-react';
 import { AgentMark, AgentShell } from '@/components/agent-shell';
 
 type ChatItem = { id: string; role: 'user' | 'assistant'; content: string; response?: AgentMessageResponse; task?: AgentTaskResponse };
@@ -42,6 +42,7 @@ function DotStatus({ state }: { state: string }) {
 
 function MessageBubble({ item, onShowTools, onHumanDecision, decisionPending }: { item: ChatItem; onShowTools: (response: AgentMessageResponse) => void; onHumanDecision: (planId: string, decision: 'APPROVE' | 'REJECT') => void; decisionPending: boolean }) {
   const isUser = item.role === 'user';
+  const [copied, setCopied] = useState(false);
   const task = item.task;
   const taskStatus = task?.status;
   const partialResult = task?.failureInfo as { kind?: string; researchComplete?: boolean } | null;
@@ -49,6 +50,15 @@ function MessageBubble({ item, onShowTools, onHumanDecision, decisionPending }: 
   const researchComplete = partialResult?.researchComplete === true;
   const localApprovalWaiting = task?.status === 'WAITING_HUMAN' &&
     partialResult?.kind === 'HUMAN_APPROVAL';
+  const copyResponse = async () => {
+    try {
+      await navigator.clipboard.writeText(item.content);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard access can be denied by the browser; keep the message unchanged.
+    }
+  };
   return (
     <article className={`animate-rise flex gap-3 ${isUser ? 'flex-row-reverse' : ''}`} data-testid={`message-${item.id}`}>
       <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${isUser ? 'bg-accent text-accent-foreground' : 'bg-primary/10 text-primary'}`}>
@@ -88,6 +98,10 @@ function MessageBubble({ item, onShowTools, onHumanDecision, decisionPending }: 
             </div>}
           </div>}
         </div>}
+        {!isUser && <button type="button" onClick={copyResponse} className="mt-2 inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-[10px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label={copied ? 'Skopiowano' : 'Kopiuj'} data-testid={`button-copy-message-${item.id}`}>
+          {copied ? <Check size={12} className="text-primary" /> : <Copy size={12} />}
+          {copied ? 'Skopiowano' : 'Kopiuj'}
+        </button>}
         {item.response?.toolResults?.length ? (
           <button type="button" onClick={() => onShowTools(item.response as AgentMessageResponse)} className="mt-2 inline-flex items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-2.5 py-1.5 font-mono-app text-[10px] uppercase tracking-[0.12em] text-primary transition-colors hover:bg-primary/10" data-testid={`button-tools-${item.id}`}>
             <Terminal size={12} /> {item.response.toolResults.length} wynik{item.response.toolResults.length === 1 ? '' : 'i'} narzędzia <ArrowUp size={11} className="rotate-45" />
