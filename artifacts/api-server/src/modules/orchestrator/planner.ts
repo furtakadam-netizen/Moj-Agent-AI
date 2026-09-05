@@ -27,6 +27,7 @@ export interface PlanDraft {
 }
 
 const MAX_WEB_SEARCH_QUERY_LENGTH = 200;
+export const RESEARCH_CONTINUATION_TOOL = "research.continue";
 
 export function toWebSearchQuery(request: string): string {
   const normalized = request.trim();
@@ -64,13 +65,9 @@ export function createPlanDraft(
         },
         {
           sequence: 2,
-          stepType: "synthesis",
-          toolName: "final.synthesis",
-          input: {
-            request: { kind: "user_request" },
-            memory: { kind: "memory_context" },
-            results: [{ kind: "step_result", sequence: 1 }],
-          },
+          stepType: "tool",
+          toolName: RESEARCH_CONTINUATION_TOOL,
+          input: { kind: "literal", value: {} },
           dependencies: [1],
         },
       ],
@@ -143,6 +140,7 @@ export function validatePlanDraft(draft: PlanDraft): void {
       }
     }
     if (step.stepType === "tool") {
+      if (step.toolName === RESEARCH_CONTINUATION_TOOL) continue;
       const tool = getRegisteredTool(step.toolName);
       if (!tool) throw new Error(`Unknown tool: ${step.toolName}`);
       const literal = step.input;

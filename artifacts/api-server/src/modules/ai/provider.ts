@@ -307,6 +307,13 @@ export interface ResearchStateSummary {
   stopReason: ResearchStopReason | null;
 }
 
+export const canSynthesizeResearch = (
+  state: ResearchStateSummary,
+): boolean =>
+  state.stopReason === "complete" &&
+  state.slots.length > 0 &&
+  state.slots.every((slot) => slot.status === "CONFIRMED");
+
 type ResearchSlotDefinition = {
   id: string;
   requirement: string;
@@ -1642,10 +1649,16 @@ const deterministicWebDerivedOutput = (
 };
 
 function fallbackSynthesis(context: TaskSynthesisContext): string {
+  const researchState = synthesisResearchState(context);
+  if (researchState && !canSynthesizeResearch(researchState)) {
+    return partialResearchResponse(
+      researchState,
+      researchState.stopReason ?? "insufficient_evidence",
+    );
+  }
   if (context.stepResults.length === 0 && context.modelResponse) {
     return context.modelResponse;
   }
-  const researchState = synthesisResearchState(context);
   const derivedOutput = researchState
     ? deterministicWebDerivedOutput(context, researchState)
     : undefined;

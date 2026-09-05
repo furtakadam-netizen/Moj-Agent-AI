@@ -62,3 +62,9 @@ Market-specific confirmation musi wynikać z fetched source evidence (URL/tytuł
 **Why:** Query `model price Poland` może zwrócić stronę NL; przeniesienie marketu z intencji wyszukiwania do evidence fałszuje `price@PL` i marnuje budżet na podobne listingi.
 
 **How to apply:** Waliduj target query przed wykonaniem, ale podczas confirmation sprawdzaj market binding wyłącznie w provenance źródła. Ranking URL-i powinien karać powtarzalne low-value category/listing/redirect sources.
+
+Research potrzebuje wewnętrznego continuation step, ale `final.synthesis` wolno utworzyć i wykonać dopiero po `ResearchState = complete`; stary zapisany synthesis step trzeba odroczyć do tego samego gate.
+
+**Why:** Statyczna synteza po pierwszym searchu mieszała fazę decyzji narzędziowej z finalizacją i pozwalała replayowi wyglądać jak przedwczesne zakończenie researchu.
+
+**How to apply:** Trzymaj continuation jako techniczny krok decyzyjny, oznacz go terminalnie przed kolejnym tool call, a właściwy synthesis step twórz dynamicznie dopiero po potwierdzeniu wszystkich required evidence.

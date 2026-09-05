@@ -38,6 +38,7 @@ import {
   isWebResearchRequest,
   resolvePlanInput,
   validatePlanDraft,
+  RESEARCH_CONTINUATION_TOOL,
   type PlanInputExpression,
 } from "./planner";
 import { getRegisteredTool } from "../tools/tool-registry";
@@ -54,10 +55,10 @@ import type {
 } from "../ai/provider";
 import {
   applyResearchCompletionGuard,
+  canSynthesizeResearch,
   evaluateResearchState,
   getOpenAIProviderErrorMetadata,
   nextAutonomousResearchQuery,
-  PARTIAL_RESEARCH_RESPONSE_PREFIX,
 } from "../ai/provider";
 import { WebAccessError } from "../web/provider";
 
@@ -641,9 +642,61 @@ export async function runTaskPlan(
         dependenciesCompleted(step, completedSequences),
     );
 
+    if (next?.toolName === "final.synthesis") {
+      const existingResearchState = researchStateForPlan(
+        plan,
+        steps,
+        reviewDecision,
+      );
+      if (
+        existingResearchState &&
+        !canSynthesizeResearch(existingResearchState)
+      ) {
+        await updateStep(next.id, {
+          status: PLAN_STEP_STATUS.SKIPPED,
+          result: {
+            kind: "synthesis_deferred_until_research_ready",
+            reason:
+              existingResearchState.stopReason ?? "research_in_progress",
+          },
+          completedAt: new Date(),
+        });
+        const recoveryQuery = nextAutonomousResearchQuery(
+          decisionContext(plan, steps, reviewDecision),
+        );
+        if (
+          existingResearchState.stopReason === null ||
+          recoveryQuery
+        ) {
+          await appendToolStep(
+            plan.id,
+            Math.max(0, ...steps.map((step) => step.sequence)) + 1,
+            RESEARCH_CONTINUATION_TOOL,
+            {},
+            [...completedSequences],
+          );
+        }
+        continue;
+      }
+    }
+
     if (!next) {
       if (completedSequences.size === steps.length) {
         const researchState = researchStateForPlan(plan, steps, reviewDecision);
+        if (
+          researchState &&
+          (researchState.stopReason === null ||
+            researchState.stopReason === "complete")
+        ) {
+          await appendToolStep(
+            plan.id,
+            Math.max(0, ...steps.map((step) => step.sequence)) + 1,
+            RESEARCH_CONTINUATION_TOOL,
+            {},
+            [...completedSequences],
+          );
+          continue;
+        }
         if (researchState && researchState.stopReason !== "complete") {
           const reason = researchState.stopReason ?? "insufficient_evidence";
           const partialState: ResearchStateSummary = {
@@ -724,8 +777,21 @@ export async function runTaskPlan(
             `Invalid input for model-selected tool ${modelDecision.tool}`,
           );
         }
+        const isResearchContinuation =
+          next.toolName === RESEARCH_CONTINUATION_TOOL;
+        if (isResearchContinuation) {
+          await updateStep(next.id, {
+            status: PLAN_STEP_STATUS.SKIPPED,
+            result: {
+              kind: "research_continuation",
+              decisionSequence,
+            },
+            completedAt: new Date(),
+          });
+        }
         if (
           !next ||
+          isResearchContinuation ||
           next.stepType !== PLAN_STEP_TYPE.TOOL ||
           next.toolName !== modelDecision.tool
         ) {
@@ -989,6 +1055,61 @@ export async function runTaskPlan(
       }
 
       if (modelDecision.decision === "final") {
+        const researchState = researchStateForPlan(plan, steps, reviewDecision);
+        if (researchState && !canSynthesizeResearch(researchState)) {
+          const reason = researchState.stopReason ?? "insufficient_evidence";
+          const partialState: ResearchStateSummary = {
+            ...researchState,
+            stopReason: reason,
+          };
+          const partialResult = buildPartialResearchResult(
+            steps,
+            partialState,
+            reason,
+          );
+          if (!partialResult) {
+            throw new TaskStateConflictError(
+              "Research finalization has no completed web results",
+            );
+          }
+          await persistDecision(
+            plan.id,
+            decisionSequence,
+            next.id,
+            generated,
+            decisionRun.actionId,
+          );
+          await db
+            .update(agentPlanSteps)
+            .set({ status: PLAN_STEP_STATUS.SKIPPED, updatedAt: new Date() })
+            .where(
+              and(
+                eq(agentPlanSteps.planId, plan.id),
+                inArray(agentPlanSteps.status, [
+                  PLAN_STEP_STATUS.PENDING,
+                  PLAN_STEP_STATUS.READY,
+                  PLAN_STEP_STATUS.EXECUTING,
+                  PLAN_STEP_STATUS.WAITING_HUMAN,
+                ]),
+              ),
+            );
+          await updatePlan(plan.id, {
+            status: PLAN_STATUS.FAILED,
+            failureInfo: {
+              planId: plan.id,
+              stepId: next.id,
+              sequence: next.sequence,
+              decisionSequence,
+              toolName: next.toolName,
+              message: `Research zakończony częściowo: ${reason}`,
+              correction: null,
+              kind: "PARTIAL_RESULT",
+              partialResult: true,
+            },
+            finalResult: partialResult,
+          });
+          return getTaskSnapshot(plan.id);
+        }
         const synthesisStep =
           steps.find(
             (step) =>
@@ -1016,72 +1137,6 @@ export async function runTaskPlan(
           generated,
           decisionRun.actionId,
         );
-        if (
-          generated.source === "fallback" &&
-          modelDecision.response.startsWith(PARTIAL_RESEARCH_RESPONSE_PREFIX)
-        ) {
-          const state = evaluateResearchState(
-            decisionContext(plan, steps, reviewDecision),
-          );
-          const encodedReason = modelDecision.response.match(/\breason=([a-z_]+)/i)?.[1];
-          const reason =
-            encodedReason === "budget" ||
-            encodedReason === "stagnation" ||
-            encodedReason === "no_new_sources" ||
-            encodedReason === "no_new_queries"
-              ? encodedReason
-              : state.stopReason ?? "no_new_sources";
-          const partialState: ResearchStateSummary = {
-            ...state,
-            stopReason: reason,
-          };
-          const partialResult = buildPartialResearchResult(
-            steps,
-            partialState,
-            reason,
-          );
-          if (!partialResult) {
-            throw new TaskStateConflictError(
-              "Partial research decision has no completed web results",
-            );
-          }
-          await db
-            .update(agentPlanSteps)
-            .set({ status: PLAN_STEP_STATUS.SKIPPED, updatedAt: new Date() })
-            .where(
-              and(
-                eq(agentPlanSteps.planId, plan.id),
-                inArray(agentPlanSteps.status, [
-                  PLAN_STEP_STATUS.PENDING,
-                  PLAN_STEP_STATUS.READY,
-                  PLAN_STEP_STATUS.EXECUTING,
-                  PLAN_STEP_STATUS.WAITING_HUMAN,
-                ]),
-                not(eq(agentPlanSteps.id, synthesisStep.id)),
-              ),
-            );
-          await updateStep(synthesisStep.id, {
-            status: PLAN_STEP_STATUS.FAILED,
-            error: `Research zakończony częściowo: ${reason}`,
-            completedAt: new Date(),
-          });
-          await updatePlan(plan.id, {
-            status: PLAN_STATUS.FAILED,
-            failureInfo: {
-              planId: plan.id,
-              stepId: synthesisStep.id,
-              sequence: synthesisStep.sequence,
-              decisionSequence,
-              toolName: synthesisStep.toolName,
-              message: `Research zakończony częściowo: ${reason}`,
-              correction: null,
-              kind: "PARTIAL_RESULT",
-              partialResult: true,
-            },
-            finalResult: partialResult,
-          });
-          return getTaskSnapshot(plan.id);
-        }
         await db
           .update(agentPlanSteps)
           .set({ status: PLAN_STEP_STATUS.SKIPPED, updatedAt: new Date() })
