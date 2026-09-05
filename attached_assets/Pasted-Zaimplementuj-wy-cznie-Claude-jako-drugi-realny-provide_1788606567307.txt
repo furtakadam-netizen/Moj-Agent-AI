@@ -1,0 +1,376 @@
+Zaimplementuj wyłącznie Claude jako drugi realny provider dla istniejącego model.consultMany.
+
+Nie wykonuj szerokiego audytu i nie przebudowuj działającej architektury.
+
+CEL
+
+Docelowy flow tego etapu:
+
+PRIMARY AGENT
+→ model.consultMany
+→ ModelProviderRegistry
+→ OpenAI + Claude
+→ niezależne odpowiedzi
+→ MultiModelConsultResult
+→ istniejący Bounded Observation
+→ PRIMARY AGENT
+
+1. Najpierw dostosuj się do istniejących kontraktów
+
+Przed implementacją odczytaj aktualne:
+
+* ExternalModelProvider
+* ModelGateway
+* ModelProviderRegistry
+* MultiModelGateway
+* obecny ConfiguredOpenAIExternalModelProvider
+* istniejące typy błędów/statusów
+
+Nie wymyślaj nowych równoległych kontraktów.
+
+Dodaj implementację Claude dokładnie zgodną z istniejącym interfejsem, np.:
+
+ClaudeExternalModelProvider
+
+Nie refaktoruj wspólnych interfejsów, chyba że aktualny kod naprawdę uniemożliwia poprawne podłączenie providera.
+
+2. Rejestracja providera
+
+Zarejestruj:
+
+providerId: "claude"
+
+obok istniejącego:
+
+providerId: "openai"
+
+Zachowaj dotychczasową semantykę:
+
+* credentials obecne → usable;
+* credentials brak → unavailable;
+* jeden niedostępny provider nie kończy całego fan-out.
+
+Doprecyzowanie
+
+Zdefiniuj jawnie i opisz w raporcie, co dokładnie oznacza unavailable w tym repo:
+
+* czy provider mimo to pojawia się w ModelProviderRegistry, np. jako wpis widoczny na liście providerów, ale isUsable() === false;
+* czy jest całkowicie pomijany przy rejestracji.
+
+Zachowaj się dokładnie tak, jak działa to dziś dla brakujących credentials OpenAI.
+
+Nie wprowadzaj innego zachowania tylko dla Claude.
+
+Brak API key ORAZ brak modelu traktuj tą samą istniejącą ścieżką unavailable, chyba że obecny kod już jawnie rozróżnia te przypadki.
+
+3. Konfiguracja
+
+Użyj environment variables zgodnie z istniejącym stylem repo.
+
+Potrzebne minimum:
+
+* Claude API key;
+* Claude model;
+* opcjonalnie base URL tylko jeśli obecny system providerów tego wymaga.
+
+Nie hardcoduj klucza.
+
+Nie hardcoduj nazwy modelu jako trwałego fallbacku, jeśli repo wspiera jawne ustawienie przez env.
+
+Jeśli model nie jest skonfigurowany i aktualna architektura wymaga jego jawnego podania, provider powinien być unavailable, zamiast zgadywać model.
+
+4. Wspólny request
+
+Claude musi otrzymywać ten sam logiczny request co pozostali providerzy:
+
+* task;
+* context;
+* constraints;
+* responseContract;
+* evidence;
+* budget.
+
+Mapuj ten kontrakt na format Claude API wyłącznie wewnątrz providera.
+
+Nie dodawaj logiki biznesowej specyficznej dla Claude.
+
+Normalizacja odpowiedzi Claude
+
+Odpowiedź Claude musi zostać znormalizowana do dokładnie tego samego wspólnego kształtu, jaki dziś produkuje ConfiguredOpenAIExternalModelProvider, ZANIM trafi do istniejącego responseSchema / walidatora.
+
+Normalizacja ma żyć wyłącznie wewnątrz ClaudeExternalModelProvider.
+
+W raporcie wskaż dokładny plik/funkcję, gdzie odbywa się:
+
+Claude API response
+→ normalizacja
+→ wspólny ModelConsultResult/output
+→ istniejąca walidacja
+
+Konsultacyjny provider nie powinien wykonywać narzędzi.
+
+Jeśli Claude zwróci nieoczekiwany typ content block zamiast właściwego tekstowego outputu zgodnego z kontraktem, nie implementuj osobnej obsługi tool execution. Potraktuj to zgodnie z istniejącą ścieżką invalid/malformed output.
+
+5. Budget musi być respektowany
+
+Nie ignoruj budget.
+
+Jeżeli wspólny request zawiera:
+
+timeoutMs
+maxTokens
+
+to:
+
+* timeoutMs musi realnie ograniczać czas wywołania Claude;
+* maxTokens musi zostać zmapowane na odpowiedni limit outputu Claude;
+* nie przekraczaj globalnych limitów już istniejących w ModelGateway.
+
+Jeśli są już wspólne limity/capy w ModelGateway, użyj ich zamiast duplikować logikę.
+
+Symetria timeoutu
+
+Jeżeli request.budget.timeoutMs jest większy niż istniejący globalny cap w ModelGateway, efektywny timeout dla Claude ma być liczony dokładnie tak samo jak dla OpenAI.
+
+Jeżeli OpenAI dziś używa:
+
+min(request.timeoutMs, globalCap)
+
+Claude ma używać tego samego.
+
+Jeżeli OpenAI dziś nie ma takiego capowania i używa surowego request.timeoutMs, Claude ma zachowywać się identycznie.
+
+Nie wprowadzaj asymetrycznej logiki timeoutu tylko dla Claude.
+
+W raporcie opisz, jak to działa obecnie dla OpenAI i czy Claude jest z tym zachowaniem symetryczny.
+
+6. Timeout semantics
+
+Timeout Claude nie może zawiesić całego consultMany.
+
+Zachowaj istniejące failure semantics.
+
+Jeżeli obecny system mapuje timeout na:
+
+MODEL_UNAVAILABLE
+
+lub inny istniejący failure code, użyj dokładnie tej samej semantyki.
+
+Nie twórz nowego statusu tylko dla Claude.
+
+Przykład:
+
+OpenAI completed
+Claude timeout
+→ global partial
+
+Pozostali providerzy muszą zakończyć się niezależnie.
+
+7. Invalid / malformed output
+
+Nie dodawaj nowej kategorii statusu, jeśli istniejący ModelGateway już obsługuje niepoprawny output jako:
+
+MODEL_INVALID_OUTPUT
+
+lub równoważny istniejący błąd.
+
+Claude ma korzystać z tej samej ścieżki walidacji co inne modele.
+
+Przykład:
+
+Claude HTTP request succeeds
+→ output nie przechodzi responseSchema
+→ istniejący MODEL_INVALID_OUTPUT
+→ provider result failed
+
+Nie oznaczaj takiego wyniku jako completed.
+
+Nie zmieniaj globalnego MultiModelConsultResult, jeśli nie jest to konieczne.
+
+8. Sanitizacja błędów i sekretów
+
+Najpierw sprawdź rzeczywisty obecny path błędu:
+
+HTTP/provider exception
+→ provider result
+→ logs
+→ agent_plan_steps.result
+
+Jeżeli obecny kod już redukuje wyjątek do bezpiecznego kodu/message i nie serializuje pełnych request/config/header objects, zachowaj ten mechanizm i nie buduj niepotrzebnego nowego sanitizera.
+
+Jeżeli jednak pełny lub zagnieżdżony obiekt błędu może trafić do logów, provider result albo agent_plan_steps.result, sanitizacja musi usuwać sekrety również z zagnieżdżonych pól.
+
+Nie mogą zostać zapisane:
+
+* Authorization header;
+* API key;
+* pełne credential-bearing headers;
+* request config zawierający credentials;
+* credential-bearing URL;
+* inne sekrety providera.
+
+Nie zapisuj surowego exception object, jeśli może zawierać takie dane.
+
+Test sanitizacji ma odzwierciedlać rzeczywisty path błędu w repo.
+
+Jeżeli zagnieżdżony error object jest realnie zapisywany, użyj w teście zagnieżdżonego mock-błędu, np.:
+
+error.config.headers.Authorization
+error.response.request...
+
+Jeśli repo zapisuje wyłącznie bezpieczny znormalizowany error, testuj ten realny mechanizm zamiast budować recursive sanitizer na zapas.
+
+9. Nie duplikuj Bounded Observation logic
+
+Nie implementuj osobnej logiki preview/truncation dla Claude.
+
+Claude zwraca normalny provider result.
+
+Istniejące:
+
+MultiModelConsultResult
+→ toMultiModelConsultObservation(...)
+
+ma obsłużyć Claude dokładnie tak samo jak OpenAI.
+
+Zachowaj:
+
+* outputPreview max 300 znaków;
+* truncated: true przy obcięciu;
+* pełny output w agent_plan_steps.result.
+
+Nie buduj nowego summarizera.
+
+10. Izolacja providerów
+
+Zachowaj:
+
+OpenAI output ─X→ Claude input
+Claude output ─X→ OpenAI input
+
+Każdy provider otrzymuje wyłącznie oryginalny request.
+
+11. Failure semantics
+
+Muszą pozostać:
+
+OpenAI completed
+Claude completed
+→ completed
+OpenAI completed
+Claude failed/unavailable/timeout
+→ partial
+OpenAI failed
+Claude completed
+→ partial
+wszyscy failed/unavailable
+→ failed
+
+Nie zmieniaj istniejącego MultiModelGateway bez konkretnej konieczności.
+
+12. Nie implementuj teraz
+
+Nie dodawaj:
+
+* Gemini;
+* Grok;
+* LiteLLM;
+* OpenInference;
+* OpenTelemetry;
+* consensus;
+* synthesis engine;
+* dynamic provider ranking;
+* Capability Health;
+* Evidence Store;
+* evidence.read;
+* MCP;
+* A2A;
+* UI;
+* Android;
+* Local Agent.
+
+13. Focused deterministic tests
+
+Tylko:
+
+A. Claude z credentials/config → provider registered + usable.
+
+B. Brak credentials/config → Claude unavailable, bez globalnego crash.
+
+C. OpenAI success + Claude success → completed.
+
+D. OpenAI success + Claude failure → partial.
+
+E. Claude success + OpenAI failure → partial.
+
+F. Claude timeout → provider failure zgodny z istniejącą semantyką; pozostali providerzy kończą niezależnie.
+
+G. Malformed/invalid Claude output → istniejący MODEL_INVALID_OUTPUT lub równoważna obecna semantyka, NIE completed.
+
+H. budget.maxTokens jest mapowany do requestu Claude.
+
+I. budget.timeoutMs realnie ogranicza wywołanie i jest symetryczny z obecnym OpenAI path.
+
+J. Claude nie otrzymuje outputu OpenAI i odwrotnie.
+
+K. Claude result przechodzi przez istniejący toMultiModelConsultObservation, bez osobnej logiki truncation.
+
+L. Rzeczywisty sanitized/normalized error path nie ujawnia testowego API key ani Authorization header.
+
+Testy fan-out mogą używać deterministycznych mock providerów. Nie wykonuj live API calls wyłącznie po to, aby zaliczyć focused tests.
+
+Typecheck ma przejść.
+
+Nie uruchamiaj pełnego suite ani live E2E.
+
+14. Jeśli nie ma Claude credentials
+
+Nie próbuj browser automation ani shared conversation linku.
+
+Implementacja, registry i focused tests z mockiem mają przejść.
+
+W raporcie wpisz:
+
+CLAUDE LIVE STATUS:
+configured
+
+albo:
+
+CLAUDE LIVE STATUS:
+not configured
+
+KRYTERIUM UKOŃCZENIA
+
+Kod musi obsługiwać:
+
+PRIMARY AGENT
+→ model.consultMany
+→ OpenAI + Claude
+→ independent execution
+→ completed / partial / failed
+→ existing bounded observation
+→ PRIMARY AGENT
+
+Jeżeli Claude API nie jest skonfigurowane, testy muszą udowodnić ten sam flow przez mock provider, a live status musi pozostać not configured.
+
+RAPORT
+
+Podaj:
+
+1. zmienione pliki;
+2. aktualny kontrakt ExternalModelProvider;
+3. implementację Claude providera;
+4. env/config;
+5. mapowanie budget, w tym jak dziś liczony jest efektywny timeout dla OpenAI i czy Claude jest z nim symetryczny;
+6. timeout semantics;
+7. invalid-output semantics, w tym gdzie dokładnie następuje normalizacja Claude → wspólny kształt przed walidacją;
+8. rzeczywisty mechanizm sanitizacji błędów i sekretów;
+9. rejestrację providera, w tym czy unavailable provider pojawia się w registry czy jest pomijany i czy zachowanie jest identyczne jak dla OpenAI;
+10. runtime flow;
+11. focused tests;
+12. CLAUDE LIVE STATUS;
+13. czego brakuje do prawdziwego live OpenAI + Claude fan-out.
+
+Na końcu wpisz NEW CAPABILITY: tylko jeśli kod naprawdę obsługuje drugiego niezależnego providera:
+
+PRIMARY AGENT może użyć model.consultMany do niezależnej konsultacji OpenAI i Claude, z kontrolą timeoutu, budżetu i błędów, a wyniki wracają przez istniejący bounded observation do jego kolejnej decyzji.
