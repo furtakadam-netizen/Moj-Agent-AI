@@ -90,13 +90,9 @@ export function createPlanDraft(
         },
         {
           sequence: 2,
-          stepType: "synthesis",
-          toolName: "final.synthesis",
-          input: {
-            request: { kind: "user_request" },
-            memory: { kind: "memory_context" },
-            results: [{ kind: "step_result", sequence: 1 }],
-          },
+          stepType: "tool",
+          toolName: RESEARCH_CONTINUATION_TOOL,
+          input: { kind: "literal", value: {} },
           dependencies: [1],
         },
       ],

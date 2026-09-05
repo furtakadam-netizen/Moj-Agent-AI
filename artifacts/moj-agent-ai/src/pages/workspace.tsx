@@ -44,8 +44,9 @@ function MessageBubble({ item, onShowTools, onHumanDecision, decisionPending }: 
   const isUser = item.role === 'user';
   const task = item.task;
   const taskStatus = task?.status;
-  const partialResult = task?.failureInfo as { kind?: string } | null;
+  const partialResult = task?.failureInfo as { kind?: string; researchComplete?: boolean } | null;
   const isPartialResult = partialResult?.kind === 'PARTIAL_RESULT';
+  const researchComplete = partialResult?.researchComplete === true;
   const localApprovalWaiting = task?.status === 'WAITING_HUMAN' &&
     partialResult?.kind === 'HUMAN_APPROVAL';
   return (
@@ -71,7 +72,9 @@ function MessageBubble({ item, onShowTools, onHumanDecision, decisionPending }: 
             </span>)}
           </div>
           {isPartialResult && <div className="mt-3 rounded-lg border border-accent/30 bg-accent/10 px-3 py-2.5 text-xs leading-5 text-accent-foreground" data-testid={`status-partial-result-${item.id}`}>
-            Research został wykonany. Końcowa synteza modelu jest obecnie niedostępna; poniżej pokazano wyłącznie dane z wykonanych narzędzi.
+            {researchComplete
+              ? 'Research został wykonany. Końcowa synteza modelu jest obecnie niedostępna; poniżej pokazano wyłącznie dane z wykonanych narzędzi.'
+              : 'Research nie został jeszcze w pełni zakończony. Poniżej pokazano częściowy wynik oraz rzeczywisty powód zatrzymania.'}
           </div>}
           {task.decision && <div className="mt-3 border-t border-border/70 pt-3" data-testid={`decision-plan-${item.id}`}>
             <div className="flex items-center justify-between gap-2">

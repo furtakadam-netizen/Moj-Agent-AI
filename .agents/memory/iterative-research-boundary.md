@@ -80,3 +80,9 @@ Każde research query musi zachować subject anchor po normalizacji, a nowy URL 
 **Why:** Normalizer może zachować generyczną strategię (`specific`, `official`) i odrzucić później dopisany subject; sam nowy URL lub zgodny market nie chroni przed fetchowaniem niepowiązanej domeny.
 
 **How to apply:** Umieszczaj candidate/family anchor przed requirement i strategią, waliduj gotowe query po normalizacji i przed fetch sprawdzaj title/URL/snippet względem anchoru; odrzucone akcje nie zużywają budżetu ani stagnation.
+
+Stare persisted `final.synthesis` przed gate musi być neutralizowane do `research.continue`, a nie tylko pomijane.
+
+**Why:** Sam status `SKIPPED` pozostawia syntezę widoczną w lifecycle i pozwala UI pokazać `search → synthesis → research`, mimo że evidence jest nadal niepełne.
+
+**How to apply:** Przy wznowieniu research planu sprawdź `canSynthesizeResearch(state)` przed wykonaniem następnego kroku; jeśli gate jest zamknięty, przekształć aktywny stary synthesis step w techniczny continuation step. Komunikaty o wykonanym researchu i niedostępnej syntezie rezerwuj dla pełnego evidence.

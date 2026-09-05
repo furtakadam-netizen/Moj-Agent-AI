@@ -34,6 +34,7 @@ import {
   recoverInFlightPlans,
 } from "./orchestrator";
 import {
+  generateTaskSynthesis,
   parseModelDecision,
   setModelDecisionProviderForTests,
 } from "../ai/provider";
@@ -397,6 +398,100 @@ test("startup recovery resumes a persisted READY plan", async () => {
   assert.ok(summary.recovered >= 1);
   assert.equal(recovered.status, "COMPLETED");
   assert.equal(recovered.steps[0]?.status, "COMPLETED");
+});
+
+test("persisted pre-gate synthesis is neutralized during incomplete research", async () => {
+  const key = `orchestrator-stale-synthesis-${randomUUID()}`;
+  planKeys.push(key);
+  const [plan] = await db
+    .insert(agentPlans)
+    .values({
+      idempotencyKey: key,
+      status: "READY",
+      originalRequest:
+        "Znajdź aktualne ceny i dostępność telefonu Samsung w Polsce i Holandii oraz podaj specyfikację.",
+      memoryContext: memory,
+      planVersion: 1,
+    })
+    .returning();
+  assert.ok(plan);
+  await db.insert(agentPlanSteps).values([
+    {
+      planId: plan.id,
+      sequence: 1,
+      stepType: "tool",
+      toolName: "web.search",
+      input: {
+        kind: "literal",
+        value: { query: "Samsung phone price Poland Netherlands", maxResults: 8 },
+      },
+      dependencies: [],
+      status: "COMPLETED",
+      result: {
+        query: "Samsung phone price Poland Netherlands",
+        results: [
+          {
+            title: "Samsung Galaxy",
+            url: "https://example.test/samsung",
+            snippet: "Samsung phone information.",
+          },
+        ],
+        source: "BING_RSS",
+      },
+    },
+    {
+      planId: plan.id,
+      sequence: 2,
+      stepType: "synthesis",
+      toolName: "final.synthesis",
+      input: {
+        request: { kind: "user_request" },
+        memory: { kind: "memory_context" },
+        results: [{ kind: "step_result", sequence: 1 }],
+      },
+      dependencies: [1],
+      status: "PENDING",
+    },
+  ]);
+
+  setModelDecisionProviderForTests(() => {
+    throw new Error("429 insufficient_quota / credit_balance_exhausted");
+  });
+  const recovery = await recoverInFlightPlans();
+  const recovered = await getTaskSnapshot(plan.id);
+  actionKeys.push(`plan:${plan.id}:decision:1`);
+  for (const step of recovered.steps) {
+    actionKeys.push(`plan:${plan.id}:step:${step.id}`);
+  }
+
+  assert.ok(recovery.recovered >= 1);
+  assert.equal(recovered.status, "FAILED");
+  assert.equal(
+    recovered.steps.some((step) => step.toolName === "final.synthesis"),
+    false,
+  );
+  assert.equal(recovered.steps[1]?.toolName, "research.continue");
+  assert.equal(recovered.steps[1]?.status, "FAILED");
+  assert.notEqual(recovered.failureInfo?.kind, "PARTIAL_RESULT");
+  assert.equal(recovered.finalResult, null);
+
+  const partial = await generateTaskSynthesis({
+    originalRequest: plan.originalRequest,
+    memory,
+    stepResults: [
+      {
+        sequence: 1,
+        toolName: "web.search",
+        result: {
+          query: "Samsung phone price Poland Netherlands",
+          results: [],
+          source: "BING_RSS",
+        },
+      },
+    ],
+  });
+  assert.match(partial.reply, /^PARTIAL_RESEARCH_RESULT/);
+  assert.doesNotMatch(partial.reply, /Research został wykonany/);
 });
 
 test("model decision loop selects a tool, observes its result, then finalizes", async () => {

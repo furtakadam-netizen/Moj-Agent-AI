@@ -327,10 +327,17 @@ function buildPartialResearchResult(
   );
   if (researchSteps.length === 0) return null;
 
-  const lines = [
-    "Research został wykonany, ale model odpowiedzialny za końcową syntezę jest obecnie niedostępny.",
-    "Poniżej znajdują się wyłącznie dane zwrócone przez wykonane narzędzia:",
-  ];
+  const researchComplete =
+    researchState !== undefined && canSynthesizeResearch(researchState);
+  const lines = researchComplete
+    ? [
+        "Research został wykonany, ale model odpowiedzialny za końcową syntezę jest obecnie niedostępny.",
+        "Poniżej znajdują się wyłącznie dane zwrócone przez wykonane narzędzia:",
+      ]
+    : [
+        "Research nie został jeszcze w pełni zakończony; wynik jest częściowy.",
+        "Nie wykonano końcowej syntezy, ponieważ wymagane evidence nie jest kompletne.",
+      ];
   const sources: string[] = [];
 
   for (const step of researchSteps) {
@@ -388,7 +395,11 @@ function buildPartialResearchResult(
   }
   lines.push("\nŹródła:");
   for (const source of sources) lines.push(`- ${source}`);
-  lines.push("\nStatus: częściowy wynik — brak finalnej syntezy modelu.");
+  lines.push(
+    researchComplete
+      ? "\nStatus: research kompletny — brak finalnej syntezy modelu."
+      : "\nStatus: PARTIAL_RESEARCH_RESULT — research niekompletny.",
+  );
 
   return {
     reply: lines.join("\n"),
@@ -444,6 +455,43 @@ function researchStateForPlan(
     return undefined;
   }
   return evaluateResearchState(decisionContext(plan, steps, reviewDecision));
+}
+
+async function neutralizePersistedResearchSynthesis(
+  plan: StoredPlan,
+  steps: StoredStep[],
+  reviewDecision?: string,
+): Promise<boolean> {
+  const researchState = researchStateForPlan(plan, steps, reviewDecision);
+  if (!researchState || canSynthesizeResearch(researchState)) return false;
+
+  const staleSynthesisSteps = steps.filter(
+    (step) =>
+      step.toolName === "final.synthesis" &&
+      new Set<string>([
+        PLAN_STEP_STATUS.PENDING,
+        PLAN_STEP_STATUS.READY,
+        PLAN_STEP_STATUS.EXECUTING,
+        PLAN_STEP_STATUS.WAITING_HUMAN,
+      ]).has(step.status),
+  );
+  if (staleSynthesisSteps.length === 0) return false;
+
+  for (const step of staleSynthesisSteps) {
+    await updateStep(step.id, {
+      stepType: PLAN_STEP_TYPE.TOOL,
+      toolName: RESEARCH_CONTINUATION_TOOL,
+      input: { kind: "literal", value: {} },
+      status: PLAN_STEP_STATUS.PENDING,
+      result: null,
+      error: null,
+      actionId: null,
+      attempt: 0,
+      startedAt: null,
+      completedAt: null,
+    });
+  }
+  return true;
 }
 
 function withResearchCompletionGuard(
@@ -528,6 +576,7 @@ async function persistStepFailure(
   actionKey = `plan:${planId}:step:${step.id}`,
   decisionSequence?: number,
   partialResult?: AgentMessageResponse,
+  researchComplete = false,
 ): Promise<void> {
   const message = error instanceof Error ? error.message : "Unknown step failure";
   const actionId = await currentActionId(actionKey);
@@ -551,7 +600,11 @@ async function persistStepFailure(
       ? { barrierClass: error.barrierClass, barrierCode: error.code }
       : {}),
     ...(partialResult
-      ? { kind: "PARTIAL_RESULT", partialResult: true }
+      ? {
+          kind: "PARTIAL_RESULT",
+          partialResult: true,
+          researchComplete,
+        }
       : {}),
     ...(provider ? { provider } : {}),
   };
@@ -595,6 +648,9 @@ export async function runTaskPlan(
       plan.status === PLAN_STATUS.WAITING_LOCAL
     ) {
       return taskSnapshot(plan, steps, lastDecision);
+    }
+    if (await neutralizePersistedResearchSynthesis(plan, steps, reviewDecision)) {
+      continue;
     }
 
     const executionStartedAt = plan.executionStartedAt ?? new Date();
@@ -1350,6 +1406,7 @@ export async function runTaskPlan(
         undefined,
         decisionSequence,
         partialResult ?? undefined,
+        true,
       );
       return getTaskSnapshot(planId);
     }
