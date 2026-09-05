@@ -54,6 +54,11 @@ export interface ModelDecisionContext {
   }>;
   memory: MemoryContext;
   reviewDecision?: string;
+  semanticEvidence?: Array<{
+    sequence: number;
+    sourceUrl: string;
+    interpretation: unknown;
+  }>;
 }
 
 export interface GeneratedModelDecision {
@@ -1213,6 +1218,54 @@ const researchSubject = (
   };
 };
 
+export type EvidenceInterpretationRequest = {
+  requestedCandidate: string;
+  requestedVariant: string;
+  requestedMarket: string;
+  requirement: string;
+  sourceUrl: string;
+  fetchedFragment: string;
+};
+
+export const evidenceInterpretationInputForStep = (
+  context: ModelDecisionContext,
+  step: ModelDecisionContext["stepResults"][number],
+): EvidenceInterpretationRequest | undefined => {
+  if (step.toolName !== "web.fetch") return undefined;
+  const result = asResultRecord(step.result);
+  const sourceUrl =
+    typeof result?.url === "string"
+      ? result.url
+      : typeof step.input === "object" &&
+          step.input !== null &&
+          !Array.isArray(step.input) &&
+          typeof (step.input as Record<string, unknown>).url === "string"
+        ? String((step.input as Record<string, unknown>).url)
+        : "";
+  const fetchedFragment = resultText(step.result);
+  if (!sourceUrl || !fetchedFragment) return undefined;
+
+  const subject = researchSubject(context);
+  const market =
+    MARKET_DEFINITIONS.find(
+      (candidate) =>
+        candidate.requestPattern.test(context.originalRequest) ||
+        new RegExp(`\\b${candidate.shortCode}\\b`).test(
+          context.originalRequest,
+        ),
+    )?.label ?? "market specified by the goal";
+
+  return {
+    requestedCandidate:
+      subject.candidate ?? subject.anchor ?? context.originalRequest,
+    requestedVariant: subject.variant ?? "variant specified by the goal",
+    requestedMarket: market,
+    requirement: context.originalRequest,
+    sourceUrl,
+    fetchedFragment,
+  };
+};
+
 const sourceMatchesSubject = (
   sourceText: string,
   anchor: string | undefined,
@@ -2142,6 +2195,7 @@ export async function generateModelDecision(
                 completedResults: context.stepResults,
                 memory: context.memory,
                 reviewDecision: context.reviewDecision ?? null,
+                semanticEvidence: context.semanticEvidence ?? [],
                 tools: listRegisteredTools(),
               },
               null,

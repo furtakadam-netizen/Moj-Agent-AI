@@ -10,6 +10,7 @@ import {
   type GeneratedModelDecision,
   type TaskSynthesisContext,
 } from "../ai/provider";
+import { enrichModelDecisionContext } from "../ai/semantic-evidence";
 import type { RegisteredTool } from "../tools/tool-registry";
 import {
   ActionInProgressError,
@@ -270,7 +271,8 @@ export async function executeModelDecisionAction(input: {
   return runPersistentAction(
     input.idempotencyKey,
     "plan.decision",
-    (context: ModelDecisionContext) => generateModelDecision(context),
+      async (context: ModelDecisionContext) =>
+        generateModelDecision(await enrichModelDecisionContext(context)),
     verifier,
     {
       maxAttempts: 1,

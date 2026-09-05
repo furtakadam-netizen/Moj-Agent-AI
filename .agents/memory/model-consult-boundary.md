@@ -7,4 +7,4 @@ description: Zasady dla niezaufanej semantycznej konsultacji modelu nad już pob
 
 **Why:** Semantyka evidence zależy od kontekstu i języka, ale oddanie modelowi kontroli nad provenance lub wykonaniem pozwoliłoby ominąć istniejące policy, gateway i completion invariants.
 
-**How to apply:** Traktuj wynik konsultacji jak niezaufany tool result. Przy braku modelu używaj konserwatywnego `PARTIAL/MISSING`; nie rozszerzaj deterministycznego fallbacku o kolejne słowniki semantyczne.
+**How to apply:** Traktuj wynik konsultacji jak niezaufany tool result i przekazuj go PRIMARY AGENT tylko jako dodatkowy kontekst decyzji. Przy braku modelu używaj konserwatywnego `PARTIAL/MISSING`; nie rozszerzaj deterministycznego fallbacku o kolejne słowniki semantyczne.
