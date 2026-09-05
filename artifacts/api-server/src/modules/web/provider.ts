@@ -126,10 +126,16 @@ export const WebFetchInput = z.object({
   url: z.string().url().max(2_000),
 });
 
+export const WebDiscoveredLink = z.object({
+  title: z.string().max(300),
+  url: z.string().url().max(2_000),
+});
+
 export const WebFetchResponse = z.object({
   url: z.string().url(),
   title: z.string(),
   text: z.string().min(1).max(MAX_FETCH_TEXT),
+  links: z.array(WebDiscoveredLink).max(50),
   source: z.literal("DIRECT_HTTP"),
   trustBoundary: z.literal("UNTRUSTED_WEB_CONTENT"),
   fetchedAt: z.coerce.date(),
@@ -139,6 +145,7 @@ export type WebSearchInputType = z.infer<typeof WebSearchInput>;
 export type WebSearchResponseType = z.infer<typeof WebSearchResponse>;
 export type WebFetchInputType = z.infer<typeof WebFetchInput>;
 export type WebFetchResponseType = z.infer<typeof WebFetchResponse>;
+export type WebDiscoveredLinkType = z.infer<typeof WebDiscoveredLink>;
 
 export class WebAccessError extends Error {
   readonly barrierClass:
@@ -196,6 +203,32 @@ const stripMarkup = (value: string): string =>
   )
     .replace(/\s+/g, " ")
     .trim();
+
+const extractDiscoveredLinks = (
+  html: string,
+  baseUrl: string,
+): WebDiscoveredLinkType[] => {
+  const links: WebDiscoveredLinkType[] = [];
+  const seen = new Set<string>();
+  const anchorPattern = /<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  for (const match of html.matchAll(anchorPattern)) {
+    const href = decodeHtml(match[1] ?? "").trim();
+    if (!href || href.startsWith("#") || href.startsWith("mailto:")) continue;
+    let url: URL;
+    try {
+      url = safeUrl(new URL(href, baseUrl).toString());
+    } catch {
+      continue;
+    }
+    const canonical = url.toString();
+    if (seen.has(canonical)) continue;
+    seen.add(canonical);
+    const title = stripMarkup(match[2] ?? "") || url.hostname;
+    links.push({ title: title.slice(0, 300), url: canonical });
+    if (links.length >= 50) break;
+  }
+  return links;
+};
 
 const requestText = async (url: URL): Promise<string> => {
   try {
@@ -369,6 +402,7 @@ export async function fetchWebPage(
     url: url.toString(),
     title: title || url.hostname,
     text,
+    links: extractDiscoveredLinks(html, url.toString()),
     source: "DIRECT_HTTP",
     trustBoundary: "UNTRUSTED_WEB_CONTENT",
     fetchedAt: new Date(),
