@@ -68,3 +68,9 @@ Research potrzebuje wewnętrznego continuation step, ale `final.synthesis` wolno
 **Why:** Statyczna synteza po pierwszym searchu mieszała fazę decyzji narzędziowej z finalizacją i pozwalała replayowi wyglądać jak przedwczesne zakończenie researchu.
 
 **How to apply:** Trzymaj continuation jako techniczny krok decyzyjny, oznacz go terminalnie przed kolejnym tool call, a właściwy synthesis step twórz dynamicznie dopiero po potwierdzeniu wszystkich required evidence.
+
+`no_new_sources` jest decyzją o wyczerpaniu całej przestrzeni discovery, nie wynikiem braku nowego URL-a dla jednego query albo jednego slotu.
+
+**Why:** Próba mogła mieć wiele `MISSING/PARTIAL` wymagań, a pojedynczy brak wariantu query kończył całą pętlę mimo dostępnych alternatywnych requirementów, source types i candidate discovery.
+
+**How to apply:** Rotuj deterministyczne strategie query, iteruj po wszystkich dostępnych `MISSING` przed `PARTIAL`, uwzględniaj użyteczność źródła dla innych braków i dopiero potem zwracaj `no_new_sources`; nie zwiększaj budżetów.

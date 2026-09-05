@@ -898,20 +898,23 @@ const currentResearchCandidate = (
   context: ModelDecisionContext,
 ): string | undefined => {
   const evidence = [
-    context.originalRequest,
-    ...context.stepResults
+    ...[...context.stepResults]
+      .reverse()
       .filter((step) => step.toolName === "web.fetch")
       .flatMap((step) => {
         const result = asResultRecord(step.result);
         return [result?.title, result?.url, result?.text];
       }),
-    ...context.stepResults.flatMap((step) =>
-      webSearchResults(step).flatMap((result) => [
-        result.title,
-        result.url,
-        result.snippet,
-      ]),
-    ),
+    ...[...context.stepResults]
+      .reverse()
+      .flatMap((step) =>
+        webSearchResults(step).flatMap((result) => [
+          result.title,
+          result.url,
+          result.snippet,
+        ]),
+      ),
+    context.originalRequest,
   ];
   for (const item of evidence) {
     if (typeof item !== "string") continue;
@@ -996,26 +999,125 @@ const followUpResearchQuery = (
   if (!definition) return undefined;
   const used = allUsedQueryHashes(context);
   const target = researchActionTarget(context, definition);
-  const candidate = target.candidate;
   const subject = researchSubjectTerms(context.originalRequest, definition.market);
   const requirementTerms = targetedRequirementTerms(definition);
+  const candidate = target.candidate;
   const candidateTerms = candidate ? [candidate] : [];
-  const variants = [
-    [...subject, ...candidateTerms, ...requirementTerms, "official"],
-    [...subject, ...candidateTerms, ...requirementTerms, "store"],
-    [...subject, ...candidateTerms, ...requirementTerms, "product page"],
-    [...subject, ...candidateTerms, ...requirementTerms, "independent"],
-  ];
-  for (const terms of variants) {
-    const rawQuery = terms.join(" ");
-    const query = normalizeSearchQuery(rawQuery).slice(0, 200);
+  const marketTerms = definition.market?.queryTerms ?? [];
+  const strategyVariants: string[][] =
+    definition.id.startsWith("pricing:")
+      ? [
+          ["official", "product"],
+          ["retailer", "product"],
+          ["storage", "variant", "currency"],
+          ["price", "comparison"],
+        ]
+      : definition.id.startsWith("availability:")
+        ? [
+            ["in", "stock"],
+            ["buy", "order"],
+            ["retailer", "product"],
+            ["delivery", "market"],
+          ]
+        : definition.id === "specification"
+          ? [
+              ["official", "specifications"],
+              ["RAM", "storage", "processor"],
+              ["technical", "specifications"],
+              ["independent", "review", "specifications"],
+            ]
+          : definition.id === "comparison"
+            ? [
+                ["specifications", "comparison"],
+                ["official", "product", "specifications"],
+                ["independent", "comparison"],
+                ["versus", "technical", "specifications"],
+              ]
+            : definition.id === "candidate_evidence"
+              ? [
+                  ["official", "product", "page"],
+                  ["retailer", "product", "page"],
+                  ["independent", "technical", "source"],
+                  ["specific", "model", "price"],
+                ]
+              : [
+                  ["official", "source"],
+                  ["retailer", "product"],
+                  ["independent", "technical", "source"],
+                  ["comparison", "source"],
+                ];
+
+  const candidates: Array<{
+    target: ResearchActionTarget;
+    terms: string[];
+  }> = strategyVariants.map((strategy) => ({
+    target,
+    terms: [
+      ...candidateTerms,
+      ...requirementTerms,
+      ...marketTerms,
+      ...strategy,
+      ...subject,
+    ],
+  }));
+
+  if (definition.id === "candidate_evidence" && candidate) {
+    for (const strategy of [
+      ["new", "candidate", "official", "product", "page"],
+      ["alternative", "model", "retailer", "product"],
+      ["different", "candidate", "technical", "source"],
+    ]) {
+      candidates.push({
+        target: { ...target, candidate: undefined },
+        terms: [...requirementTerms, ...marketTerms, ...strategy, ...subject],
+      });
+    }
+  }
+
+  for (const candidateQuery of candidates) {
+    let query = "";
+    for (const term of candidateQuery.terms) {
+      const normalizedTerm = normalizeSearchQuery(term);
+      if (!normalizedTerm) continue;
+      const next = query ? `${query} ${normalizedTerm}` : normalizedTerm;
+      if (next.length <= 200) query = next;
+    }
+    query = normalizeSearchQuery(query);
     if (
       query &&
-      queryHasTargetDimensions(query, target) &&
+      queryHasTargetDimensions(query, candidateQuery.target) &&
       !used.has(queryHash(query))
     ) {
       return query;
     }
+  }
+  return undefined;
+};
+
+const researchSlotPriority = (status: ResearchSlotStatus): number =>
+  status === "MISSING" ? 0 : status === "PARTIAL" ? 1 : 2;
+
+const availableResearchSlots = (
+  state: ResearchStateSummary,
+): ResearchSlotState[] =>
+  state.slots
+    .filter(
+      (slot) =>
+        slot.status !== "CONFIRMED" &&
+        slot.attempts < MAX_RESEARCH_SLOT_ATTEMPTS,
+    )
+    .sort(
+      (left, right) =>
+        researchSlotPriority(left.status) - researchSlotPriority(right.status),
+    );
+
+const nextResearchQueryForAnySlot = (
+  context: ModelDecisionContext,
+  state: ResearchStateSummary,
+): { slot: ResearchSlotState; query: string } | undefined => {
+  for (const slot of availableResearchSlots(state)) {
+    const query = followUpResearchQuery(context, slot);
+    if (query) return { slot, query };
   }
   return undefined;
 };
@@ -1031,8 +1133,7 @@ export const nextAutonomousResearchQuery = (
   ) {
     return undefined;
   }
-  const slot = selectResearchSlot(state);
-  return slot ? followUpResearchQuery(context, slot) : undefined;
+  return nextResearchQueryForAnySlot(context, state)?.query;
 };
 
 const urlDomain = (url: string): string => {
@@ -1057,6 +1158,7 @@ const nextUnfetchedWebSource = (
     (candidate) => candidate.id === slot.id,
   );
   if (!definition) return undefined;
+  const currentState = evaluateResearchState(context);
   const target = researchActionTarget(context, definition);
   const fetchedSourceKinds = new Set(
     context.stepResults
@@ -1103,6 +1205,24 @@ const nextUnfetchedWebSource = (
             : target.intent === "candidate_evidence"
               ? PRODUCT_MODEL_PATTERN.test(sourceText)
               : slotMatchesEvidence(definition, sourceText));
+      const usefulForOtherMissingSlot = currentState.slots.some(
+        (otherSlot) => {
+          if (
+            otherSlot.id === slot.id ||
+            otherSlot.status === "CONFIRMED"
+          ) {
+            return false;
+          }
+          const otherDefinition = allResearchDefinitions().find(
+            (candidate) => candidate.id === otherSlot.id,
+          );
+          return Boolean(
+            otherDefinition &&
+              (otherSlot.id === "sources" ||
+                slotMatchesEvidence(otherDefinition, sourceText)),
+          );
+        },
+      );
       const candidateMatch = target.candidate
         ? sourceText.toLocaleLowerCase("en-US").includes(
             target.candidate.toLocaleLowerCase("en-US"),
@@ -1111,6 +1231,7 @@ const nextUnfetchedWebSource = (
       const score =
         (marketBinding ? 8 : otherMarketBinding ? -3 : 1) +
         (requirementMatch ? 4 : 0) +
+        (usefulForOtherMissingSlot ? 2 : 0) +
         (candidateMatch ? 3 : 0) +
         (fetchedDomains.has(urlDomain(url)) ? 0 : 1) -
         (sourceKind === "low-value" && fetchedSourceKinds.has(sourceKind) ? 4 : 0);
@@ -1184,8 +1305,14 @@ const deterministicDecision = (
     const latestSearchNeedsFetch =
       Boolean(latestSearch) &&
       (!latestFetch || latestSearch!.sequence > latestFetch.sequence);
-    const slot = selectResearchSlot(state);
-    const source = slot ? nextUnfetchedWebSource(context, slot) : undefined;
+    const slots = availableResearchSlots(state);
+    const sourceSelection = slots
+      .map((candidateSlot) => ({
+        slot: candidateSlot,
+        source: nextUnfetchedWebSource(context, candidateSlot),
+      }))
+      .find((candidate) => Boolean(candidate.source));
+    const source = sourceSelection?.source;
     if (
       source &&
       latestSearchNeedsFetch &&
@@ -1207,7 +1334,7 @@ const deterministicDecision = (
         next: "stop",
       };
     }
-    const targetedQuery = slot ? followUpResearchQuery(context, slot) : undefined;
+    const targetedQuery = nextResearchQueryForAnySlot(context, state)?.query;
     if (targetedQuery && state.stopReason === "stagnation") {
       return {
         decision: "tool_call",
@@ -1229,21 +1356,18 @@ const deterministicDecision = (
         next: "stop",
       };
     }
-    if (slot) {
-      const query = targetedQuery;
-      if (query) {
+    if (targetedQuery) {
       return {
         decision: "tool_call",
         tool: "web.search",
         input: {
-          query,
+          query: targetedQuery,
           maxResults: 8,
         },
         reason:
           "Dotychczasowe źródła nie pokrywają jeszcze wszystkich aspektów celu; szukam uzupełniających informacji.",
         next: "continue",
       };
-      }
     }
     const noNewSourceState: ResearchStateSummary = {
       ...state,
