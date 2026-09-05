@@ -74,3 +74,9 @@ Research potrzebuje wewnętrznego continuation step, ale `final.synthesis` wolno
 **Why:** Próba mogła mieć wiele `MISSING/PARTIAL` wymagań, a pojedynczy brak wariantu query kończył całą pętlę mimo dostępnych alternatywnych requirementów, source types i candidate discovery.
 
 **How to apply:** Rotuj deterministyczne strategie query, iteruj po wszystkich dostępnych `MISSING` przed `PARTIAL`, uwzględniaj użyteczność źródła dla innych braków i dopiero potem zwracaj `no_new_sources`; nie zwiększaj budżetów.
+
+Każde research query musi zachować subject anchor po normalizacji, a nowy URL bez subject relevance nie może zostać pobrany.
+
+**Why:** Normalizer może zachować generyczną strategię (`specific`, `official`) i odrzucić później dopisany subject; sam nowy URL lub zgodny market nie chroni przed fetchowaniem niepowiązanej domeny.
+
+**How to apply:** Umieszczaj candidate/family anchor przed requirement i strategią, waliduj gotowe query po normalizacji i przed fetch sprawdzaj title/URL/snippet względem anchoru; odrzucone akcje nie zużywają budżetu ani stagnation.

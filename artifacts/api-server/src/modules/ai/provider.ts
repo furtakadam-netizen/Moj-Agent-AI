@@ -7,7 +7,6 @@ import { parseTripRequest } from "../travel/parser";
 import { listRegisteredTools } from "../tools/tool-registry";
 import {
   isWebResearchRequest,
-  toWebSearchQuery,
 } from "../orchestrator/planner";
 import { normalizeSearchQuery } from "../web/provider";
 
@@ -346,6 +345,30 @@ type ResearchActionTarget = {
   intent: ResearchQueryIntent;
 };
 
+type ResearchSubject = {
+  candidate?: string;
+  familyAnchor?: string;
+  anchor?: string;
+};
+
+const GENERIC_SUBJECT_TERMS = new Set([
+  "specific",
+  "official",
+  "store",
+  "price",
+  "pricing",
+  "availability",
+  "available",
+  "product",
+  "page",
+  "technical",
+  "source",
+  "model",
+  "comparison",
+  "review",
+  "specifics",
+]);
+
 const PRICE_EVIDENCE_PATTERN =
   /\b(cen\w*|koszt\w*|price\w*|pricing|cost|promoc\w*|eur|euro|pln|usd|zł|zl)\b|(?:€|\$|£)\s?\d|\d[\d\s.,]{0,12}\s?(?:€|\$|£|eur|euro|pln|usd|zł|zl)\b/i;
 const AVAILABILITY_EVIDENCE_PATTERN =
@@ -354,6 +377,10 @@ const SELECTION_REQUEST_PATTERN =
   /\b(poleć\w*|rekomend\w*|wybierz\w*|najlepsz\w*|najmocniejsz\w*|model\w*|ranking|rankingu|choice|recommend\w*|best|top)\b/i;
 const PRODUCT_MODEL_PATTERN =
   /\b(?:samsung\s+)?galaxy\s+(?:[as]\d{1,3}|[sz]\s?(?:fold|flip)\s?\d{1,2})(?:\s+(?:ultra|plus|pro|fe|edge|classic))?\b|\b(?:iphone|pixel|xiaomi|redmi|oneplus|motorola|nothing|honor|huawei|sony|nokia|oppo|vivo|asus)\s+[a-z]?\d{1,4}\b/i;
+const PRODUCT_BRAND_PATTERN =
+  /\b(?:samsung|apple|google|pixel|xiaomi|redmi|oneplus|motorola|nothing|honor|huawei|sony|nokia|oppo|vivo|asus)\b/i;
+const PRODUCT_FAMILY_TERM_PATTERN =
+  /\b(?:galaxy|iphone|pixel|smartphone|smartphones|smartfon|smartfony|phone|phones|telefon|telefony|laptop|laptopy|tablet|tablety)\b/i;
 const CONCRETE_SPECIFICATION_EVIDENCE_PATTERN =
   /\b(?:ram|memory|pamięc\w*|storage|opslag)\b[\s:,-]{0,32}\d+(?:[.,]\d+)?\s?(?:gb|tb)\b|\b(?:512\s*gb|1\s*tb)\b|\b(?:procesor\w*|processor|cpu|chip)\b[\s:,-]{0,48}(?:snapdragon|exynos|tensor|apple\s+a\d+|mediatek|dimensity|kirin)\b|\b(?:display|screen|wyświetl\w*|camera|kamer\w*|battery|bater\w*)\b[\s:,-]{0,48}\d+(?:[.,]\d+)?\s?(?:inch|cal|mp|mah|hz)\b/i;
 
@@ -924,25 +951,81 @@ const currentResearchCandidate = (
   return undefined;
 };
 
+const subjectTokens = (anchor: string | undefined): string[] =>
+  anchor
+    ? normalizeSearchQuery(anchor)
+        .toLocaleLowerCase("en-US")
+        .split(/\s+/)
+        .filter(
+          (token) =>
+            token.length > 1 &&
+            !GENERIC_SUBJECT_TERMS.has(token) &&
+            !RESEARCH_QUERY_STOP_WORDS.has(token),
+        )
+    : [];
+
+const researchSubject = (
+  context: ModelDecisionContext,
+): ResearchSubject => {
+  const candidate = currentResearchCandidate(context);
+  const originalModel = context.originalRequest.match(PRODUCT_MODEL_PATTERN)?.[0];
+  const brand = context.originalRequest.match(PRODUCT_BRAND_PATTERN)?.[0];
+  const familyTerm = context.originalRequest.match(
+    PRODUCT_FAMILY_TERM_PATTERN,
+  )?.[0];
+  const familyAnchor =
+    [brand, familyTerm]
+      .filter((value, index, values) => value && values.indexOf(value) === index)
+      .join(" ")
+      .trim() ||
+    (originalModel ? originalModel.replace(/\s+[a-z0-9]+$/i, "").trim() : "") ||
+    undefined;
+  const fallbackAnchor = context.originalRequest
+    .replace(/[^\p{L}\p{N}+#.-]+/gu, " ")
+    .split(/\s+/)
+    .filter((token) => {
+      const normalized = token.toLocaleLowerCase("en-US");
+      return (
+        normalized.length > 2 &&
+        !GENERIC_SUBJECT_TERMS.has(normalized) &&
+        !RESEARCH_QUERY_STOP_WORDS.has(normalized)
+      );
+    })
+    .slice(0, 2)
+    .join(" ")
+    .trim();
+  return {
+    candidate,
+    familyAnchor: familyAnchor || originalModel || fallbackAnchor || undefined,
+    anchor: candidate || familyAnchor || originalModel || fallbackAnchor || undefined,
+  };
+};
+
+const sourceMatchesSubject = (
+  sourceText: string,
+  anchor: string | undefined,
+): boolean => {
+  const tokens = subjectTokens(anchor);
+  if (tokens.length === 0) return false;
+  const normalizedSource = sourceText.toLocaleLowerCase("en-US");
+  return tokens.every((token) => normalizedSource.includes(token));
+};
+
 const targetedRequirementTerms = (
   definition: ResearchSlotDefinition,
 ): string[] => {
   if (definition.id.startsWith("pricing:")) {
-    return ["price", "cena", "store", ...(definition.market?.queryTerms ?? [])];
+    return ["price"];
   }
   if (definition.id.startsWith("availability:")) {
-    return [
-      "availability",
-      "available",
-      "dostępny",
-      "store",
-      ...(definition.market?.queryTerms ?? []),
-    ];
+    return ["availability"];
   }
   if (definition.id === "candidate_evidence") {
-    return ["specific model", "product page", "official", "specifications", "price"];
+    return ["product", "page"];
   }
-  return definition.queryTerms;
+  if (definition.id === "specification") return ["specifications"];
+  if (definition.id === "comparison") return ["specifications"];
+  return definition.queryTerms.slice(0, 2);
 };
 
 const researchActionTarget = (
@@ -989,6 +1072,24 @@ const queryHasTargetDimensions = (
   return requirementSignal && marketSignal && candidateSignal;
 };
 
+const validateFinalResearchQuery = (
+  query: string,
+  target: ResearchActionTarget,
+  subject: ResearchSubject,
+): string | undefined => {
+  const normalized = normalizeSearchQuery(query).trim();
+  const subjectAnchor = target.candidate ?? subject.familyAnchor ?? subject.anchor;
+  if (
+    normalized.length === 0 ||
+    normalized.length > 200 ||
+    !sourceMatchesSubject(normalized, subjectAnchor) ||
+    !queryHasTargetDimensions(normalized, target)
+  ) {
+    return undefined;
+  }
+  return normalized;
+};
+
 const followUpResearchQuery = (
   context: ModelDecisionContext,
   slot: ResearchSlotState,
@@ -999,10 +1100,11 @@ const followUpResearchQuery = (
   if (!definition) return undefined;
   const used = allUsedQueryHashes(context);
   const target = researchActionTarget(context, definition);
-  const subject = researchSubjectTerms(context.originalRequest, definition.market);
+  const subject = researchSubject(context);
   const requirementTerms = targetedRequirementTerms(definition);
   const candidate = target.candidate;
-  const candidateTerms = candidate ? [candidate] : [];
+  const subjectAnchor = candidate ?? subject.familyAnchor ?? subject.anchor;
+  if (!subjectAnchor) return undefined;
   const marketTerms = definition.market?.queryTerms ?? [];
   const strategyVariants: string[][] =
     definition.id.startsWith("pricing:")
@@ -1053,11 +1155,11 @@ const followUpResearchQuery = (
   }> = strategyVariants.map((strategy) => ({
     target,
     terms: [
-      ...candidateTerms,
+      subjectAnchor,
       ...requirementTerms,
       ...marketTerms,
       ...strategy,
-      ...subject,
+      ...researchSubjectTerms(context.originalRequest, definition.market),
     ],
   }));
 
@@ -1069,26 +1171,26 @@ const followUpResearchQuery = (
     ]) {
       candidates.push({
         target: { ...target, candidate: undefined },
-        terms: [...requirementTerms, ...marketTerms, ...strategy, ...subject],
+        terms: [
+          subject.familyAnchor ?? subject.anchor ?? subjectAnchor,
+          ...requirementTerms,
+          ...marketTerms,
+          ...strategy,
+          ...researchSubjectTerms(context.originalRequest, definition.market),
+        ],
       });
     }
   }
 
   for (const candidateQuery of candidates) {
-    let query = "";
-    for (const term of candidateQuery.terms) {
-      const normalizedTerm = normalizeSearchQuery(term);
-      if (!normalizedTerm) continue;
-      const next = query ? `${query} ${normalizedTerm}` : normalizedTerm;
-      if (next.length <= 200) query = next;
-    }
-    query = normalizeSearchQuery(query);
-    if (
-      query &&
-      queryHasTargetDimensions(query, candidateQuery.target) &&
-      !used.has(queryHash(query))
-    ) {
-      return query;
+    const query = normalizeSearchQuery(candidateQuery.terms.join(" "));
+    const validated = validateFinalResearchQuery(
+      query,
+      candidateQuery.target,
+      subject,
+    );
+    if (validated && !used.has(queryHash(validated))) {
+      return validated;
     }
   }
   return undefined;
@@ -1160,6 +1262,8 @@ const nextUnfetchedWebSource = (
   if (!definition) return undefined;
   const currentState = evaluateResearchState(context);
   const target = researchActionTarget(context, definition);
+  const subject = researchSubject(context);
+  const sourceAnchor = target.candidate ?? subject.familyAnchor ?? subject.anchor;
   const fetchedSourceKinds = new Set(
     context.stepResults
       .filter((step) => step.toolName === "web.fetch")
@@ -1179,6 +1283,7 @@ const nextUnfetchedWebSource = (
     .map((result) => {
       const url = typeof result.url === "string" ? result.url : "";
       const sourceText = resultText(result);
+      const subjectMatch = sourceMatchesSubject(sourceText, sourceAnchor);
       const lowValue =
         /\b(category|categories|listing|listings|homepage|home|redirect|search results|all smartphones)\b/i.test(
           sourceText,
@@ -1235,11 +1340,73 @@ const nextUnfetchedWebSource = (
         (candidateMatch ? 3 : 0) +
         (fetchedDomains.has(urlDomain(url)) ? 0 : 1) -
         (sourceKind === "low-value" && fetchedSourceKinds.has(sourceKind) ? 4 : 0);
-      return { url, score };
+      return { url, score, subjectMatch };
     })
-    .filter((candidate) => candidate.url.startsWith("http") && !fetched.has(candidate.url))
+    .filter(
+      (candidate) =>
+        candidate.url.startsWith("http") &&
+        candidate.subjectMatch &&
+        !fetched.has(candidate.url),
+    )
     .sort((left, right) => right.score - left.score);
   return candidates[0]?.url;
+};
+
+const validateResearchSearchQuery = (
+  context: ModelDecisionContext,
+  rawQuery: string,
+): boolean => {
+  const subject = researchSubject(context);
+  const state = evaluateResearchState(context);
+  return availableResearchSlots(state).some((slot) => {
+    const definition = allResearchDefinitions().find(
+      (candidate) => candidate.id === slot.id,
+    );
+    if (!definition) return false;
+    return Boolean(
+      validateFinalResearchQuery(
+        rawQuery,
+        researchActionTarget(context, definition),
+        subject,
+      ),
+    );
+  });
+};
+
+const validateResearchFetchUrl = (
+  context: ModelDecisionContext,
+  url: string,
+): boolean => {
+  const source = context.stepResults
+    .filter((step) => step.toolName === "web.search")
+    .flatMap(webSearchResults)
+    .find((result) => result.url === url);
+  if (!source) return false;
+  const sourceText = resultText(source);
+  const subject = researchSubject(context);
+  const state = evaluateResearchState(context);
+  return availableResearchSlots(state).some((slot) => {
+    const definition = allResearchDefinitions().find(
+      (candidate) => candidate.id === slot.id,
+    );
+    if (!definition) return false;
+    const target = researchActionTarget(context, definition);
+    const subjectAnchor = target.candidate ?? subject.familyAnchor ?? subject.anchor;
+    if (!sourceMatchesSubject(sourceText, subjectAnchor)) return false;
+    if (target.market && !target.market.evidencePattern.test(sourceText)) {
+      return false;
+    }
+    return (
+      slot.id === "sources" ||
+      (target.intent === "pricing"
+        ? PRICE_EVIDENCE_PATTERN.test(sourceText)
+        : target.intent === "availability"
+          ? AVAILABILITY_EVIDENCE_PATTERN.test(sourceText)
+          : target.intent === "candidate_evidence"
+            ? PRODUCT_MODEL_PATTERN.test(sourceText)
+            : slotMatchesEvidence(definition, sourceText))
+    );
+  });
 };
 
 export const PARTIAL_RESEARCH_RESPONSE_PREFIX = "PARTIAL_RESEARCH_RESULT";
@@ -1287,11 +1454,26 @@ const deterministicDecision = (
     (step) => step.toolName === "web.fetch",
   );
   if (isWebResearchRequest(context.originalRequest) && webSearchSteps.length === 0) {
+    const initialState = evaluateResearchState(context);
+    const initialQuery = nextResearchQueryForAnySlot(context, initialState)?.query;
+    if (!initialQuery) {
+      const noSubjectState: ResearchStateSummary = {
+        ...initialState,
+        stopReason: "no_new_sources",
+      };
+      return {
+        decision: "final",
+        response: partialResearchResponse(noSubjectState, "no_new_sources"),
+        reason:
+          "Nie można zbudować query zachowującego subject binding dla celu.",
+        next: "stop",
+      };
+    }
     return {
       decision: "tool_call",
       tool: "web.search",
       input: {
-        query: toWebSearchQuery(context.originalRequest),
+        query: initialQuery,
         maxResults: 8,
       },
       reason: "Aktualne informacje, ceny i źródła wymagają wyszukania w internecie.",
@@ -1435,12 +1617,32 @@ const enforceResearchCoverage = (
   context: ModelDecisionContext,
   generated: GeneratedModelDecision,
 ): GeneratedModelDecision => {
-  if (
-    generated.decision.decision !== "final" ||
-    !isWebResearchRequest(context.originalRequest)
-  ) {
+  if (!isWebResearchRequest(context.originalRequest)) {
     return generated;
   }
+  if (generated.decision.decision === "tool_call") {
+    const input = generated.decision.input;
+    const isValid =
+      generated.decision.tool === "web.search"
+        ? typeof input.query === "string" &&
+          validateResearchSearchQuery(context, input.query)
+        : generated.decision.tool === "web.fetch"
+          ? typeof input.url === "string" &&
+            validateResearchFetchUrl(context, input.url)
+          : true;
+    if (isValid) return generated;
+    const decision = deterministicDecision(context);
+    return {
+      decision: {
+        ...decision,
+        reason:
+          `${decision.reason} ` +
+          "Odrzucono research action bez zachowanego subject binding lub source relevance.",
+      },
+      source: "fallback",
+    };
+  }
+  if (generated.decision.decision !== "final") return generated;
   const state = evaluateResearchState(context);
   if (state.stopReason === "complete") return generated;
   const decision = deterministicDecision(context);
