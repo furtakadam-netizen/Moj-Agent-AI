@@ -99,6 +99,12 @@ Linki odkryte w pobranej stronie są navigation candidates, nie evidence; do kol
 
 **How to apply:** Wyciągaj ograniczoną listę publicznych anchorów w istniejącym fetch providerze, trzymaj je poza `resultText`/coverage, a do source selection dopuszczaj tylko linki zgodne z aktualnym ResearchSubject i marketem; preferuj exact candidate przed kolejnym search.
 
+Przy konkretnym lookupie kandydat z celu użytkownika jest stabilny; późniejsze evidence nie może go nadpisać innym modelem, a confirmation wymaga także żądanego wariantu.
+
+**Why:** Ostatni pobrany produkt może być innym modelem z podobną ceną, pamięcią i dostępnością; bez stabilnego bindingu fallback może uznać obce evidence za wynik właściwego lookupu.
+
+**How to apply:** Zachowuj requested model jako candidate, wiąż każdy produktowy fetch z modelem i wymaganym storage variant przed potwierdzeniem slotów, a przy braku zgodności zwracaj partial zamiast rekomendować obcy produkt.
+
 Stare persisted `final.synthesis` przed gate musi być neutralizowane do `research.continue`, a nie tylko pomijane.
 
 **Why:** Sam status `SKIPPED` pozostawia syntezę widoczną w lifecycle i pozwala UI pokazać `search → synthesis → research`, mimo że evidence jest nadal niepełne.

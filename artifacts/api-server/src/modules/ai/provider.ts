@@ -347,6 +347,7 @@ type ResearchActionTarget = {
 
 type ResearchSubject = {
   candidate?: string;
+  variant?: string;
   familyAnchor?: string;
   anchor?: string;
 };
@@ -377,6 +378,7 @@ const SELECTION_REQUEST_PATTERN =
   /\b(poleć\w*|rekomend\w*|wybierz\w*|najlepsz\w*|najmocniejsz\w*|model\w*|ranking|rankingu|choice|recommend\w*|best|top)\b/i;
 const PRODUCT_MODEL_PATTERN =
   /\b(?:samsung\s+)?galaxy\s+(?:[as]\d{1,3}|[sz]\s?(?:fold|flip)\s?\d{1,2})(?:\s+(?:ultra|plus|pro|fe|edge|classic))?\b|\b(?:iphone|pixel|xiaomi|redmi|oneplus|motorola|nothing|honor|huawei|sony|nokia|oppo|vivo|asus)\s+[a-z]?\d{1,4}\b/i;
+const STORAGE_VARIANT_PATTERN = /\b\d+(?:[.,]\d+)?\s*(?:gb|tb)\b/i;
 const PRODUCT_BRAND_PATTERN =
   /\b(?:samsung|apple|google|pixel|xiaomi|redmi|oneplus|motorola|nothing|honor|huawei|sony|nokia|oppo|vivo|asus)\b/i;
 const PRODUCT_FAMILY_TERM_PATTERN =
@@ -785,11 +787,13 @@ const isConcreteProductPage = (
 
 const hasSelectableCandidateEvidence = (
   step: ModelDecisionContext["stepResults"][number],
+  context: ModelDecisionContext,
 ): boolean => {
   const text = fetchedText(step.result);
   return (
     usefulFetchedResult(step) &&
     isConcreteProductPage(step) &&
+    sourceMatchesResearchSubject(resultText(step.result), researchSubject(context)) &&
     PRICE_EVIDENCE_PATTERN.test(text) &&
     CONCRETE_SPECIFICATION_EVIDENCE_PATTERN.test(text)
   );
@@ -804,6 +808,7 @@ const buildResearchState = (
   const visitedUrls = uniqueFetchedUrls(context.stepResults);
   const requestedSlots = requestedResearchSlots(context.originalRequest);
   const substantiveSlots = requestedSlots.filter((slot) => slot.id !== "sources");
+  const subject = researchSubject(context);
   const slots = requestedSlots.map((slot) => {
     const relevantSearches = searches.filter((step) => {
       const text = [searchQuery(step), ...webSearchResults(step).map(resultText)].join(
@@ -814,6 +819,10 @@ const buildResearchState = (
     const relevantFetches = fetches.filter(
       (step) =>
         slot.id === "sources" ||
+        sourceMatchesResearchSubject(
+          evidenceTextForStep(step, context.stepResults, slot.market),
+          subject,
+        ) &&
         slotMatchesEvidence(
           slot,
           evidenceTextForStep(step, context.stepResults, slot.market),
@@ -823,7 +832,7 @@ const buildResearchState = (
       slot.id === "sources"
         ? fetches.some(usefulFetchedResult)
         : slot.id === "candidate_evidence"
-          ? fetches.some(hasSelectableCandidateEvidence)
+          ? fetches.some((step) => hasSelectableCandidateEvidence(step, context))
         : relevantFetches.some(
             (step) =>
               usefulFetchedResult(step) &&
@@ -957,6 +966,8 @@ const researchSubjectTerms = (
 const currentResearchCandidate = (
   context: ModelDecisionContext,
 ): string | undefined => {
+  const requestedCandidate = context.originalRequest.match(PRODUCT_MODEL_PATTERN)?.[0];
+  if (requestedCandidate) return requestedCandidate.trim();
   const evidence = [
     ...[...context.stepResults]
       .reverse()
@@ -1002,6 +1013,7 @@ const researchSubject = (
 ): ResearchSubject => {
   const candidate = currentResearchCandidate(context);
   const originalModel = context.originalRequest.match(PRODUCT_MODEL_PATTERN)?.[0];
+  const variant = context.originalRequest.match(STORAGE_VARIANT_PATTERN)?.[0];
   const brand = context.originalRequest.match(PRODUCT_BRAND_PATTERN)?.[0];
   const familyTerm = context.originalRequest.match(
     PRODUCT_FAMILY_TERM_PATTERN,
@@ -1029,6 +1041,7 @@ const researchSubject = (
     .trim();
   return {
     candidate,
+    variant,
     familyAnchor: familyAnchor || originalModel || fallbackAnchor || undefined,
     anchor: candidate || familyAnchor || originalModel || fallbackAnchor || undefined,
   };
@@ -1043,6 +1056,14 @@ const sourceMatchesSubject = (
   const normalizedSource = sourceText.toLocaleLowerCase("en-US");
   return tokens.every((token) => normalizedSource.includes(token));
 };
+
+const sourceMatchesResearchSubject = (
+  sourceText: string,
+  subject: ResearchSubject,
+): boolean =>
+  !subject.candidate ||
+  (sourceMatchesSubject(sourceText, subject.candidate) &&
+    (!subject.variant || sourceMatchesSubject(sourceText, subject.variant)));
 
 const targetedRequirementTerms = (
   definition: ResearchSlotDefinition,
@@ -2061,7 +2082,12 @@ const deterministicWebDerivedOutput = (
       (step) =>
         step.toolName === "web.fetch" &&
         asResultRecord(step.result)?.text &&
-        hasSelectableCandidateEvidence(step),
+        hasSelectableCandidateEvidence(step, {
+          originalRequest: context.originalRequest,
+          plan: [],
+          memory: context.memory,
+          stepResults: context.stepResults,
+        }),
     )
     .map((step) => {
       const record = asResultRecord(step.result) ?? {};

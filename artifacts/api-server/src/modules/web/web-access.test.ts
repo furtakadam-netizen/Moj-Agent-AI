@@ -817,6 +817,63 @@ test("fetched navigation links expose only the matching product as next source",
   );
 });
 
+test("product evidence stays bound to the requested model and storage variant", () => {
+  const request =
+    "Sprawdź cenę i dostępność Samsung Galaxy S26 Ultra 512 GB w Holandii.";
+  const requestedProductUrl =
+    "https://www.samsung.com/nl/smartphones/galaxy-s26-ultra/buy/";
+  const wrongProductUrl =
+    "https://www.samsung.com/nl/smartphones/galaxy-z-fold8/buy/";
+  const state = evaluateResearchState({
+    originalRequest: request,
+    plan: [],
+    memory,
+    stepResults: [
+      {
+        sequence: 1,
+        toolName: "web.search",
+        input: { query: "Samsung Galaxy S26 Ultra 512 GB price availability Netherlands" },
+        result: {
+          query: "Samsung Galaxy S26 Ultra 512 GB price availability Netherlands",
+          results: [
+            { title: "Galaxy S26 Ultra buy", url: requestedProductUrl },
+            { title: "Galaxy Z Fold8 buy", url: wrongProductUrl },
+          ],
+        },
+      },
+      {
+        sequence: 2,
+        toolName: "web.fetch",
+        input: { url: requestedProductUrl },
+        result: {
+          url: requestedProductUrl,
+          title: "Samsung Galaxy S26 Ultra buy",
+          text: "Samsung Galaxy S26 Ultra. Price: 1299 EUR. Storage: 512 GB.",
+        },
+      },
+      {
+        sequence: 3,
+        toolName: "web.fetch",
+        input: { url: wrongProductUrl },
+        result: {
+          url: wrongProductUrl,
+          title: "Samsung Galaxy Z Fold8 buy",
+          text: "Samsung Galaxy Z Fold8. Price: 1899 EUR. Storage: 512 GB. In stock.",
+        },
+      },
+    ],
+  });
+
+  assert.equal(
+    state.slots.find((slot) => slot.id === "pricing:netherlands")?.status,
+    "CONFIRMED",
+  );
+  assert.notEqual(
+    state.slots.find((slot) => slot.id === "availability:netherlands")?.status,
+    "CONFIRMED",
+  );
+});
+
 test("research returns a tool-only partial result when final synthesis quota is exhausted", async () => {
   const key = `web-partial-${randomUUID()}`;
   planKeys.push(key);
