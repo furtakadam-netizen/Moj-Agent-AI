@@ -7,4 +7,4 @@ Capability Registry jest warstwą opisową nad istniejącym Tool Registry; adapt
 
 **Why:** Foundation ma przygotować przyszły routing capability/provider bez ryzykownego przepinania działającej pętli decyzji, narzędzi i recovery.
 
-**How to apply:** Dodawaj nowe capabilities jako adaptery używające zewnętrznego kontekstu Action Gateway. Rejestruj je osobno, fail-closed przy `isUsable`, blokuj duplikaty i nie podłączaj registry do orchestratora, dopóki router nie ma osobnego zakresu i testów.
+**How to apply:** Dodawaj nowe capabilities jako adaptery używające zewnętrznego kontekstu Action Gateway. Rejestruj je osobno, fail-closed przy `isUsable`, blokuj duplikaty i podłączaj router punktowo. Przy wielu providerach niższy `priority` wygrywa, remis pozostaje fail-closed, a brak dostępnego providera zwraca `CAPABILITY_UNAVAILABLE`; router nie omija Action Gateway.

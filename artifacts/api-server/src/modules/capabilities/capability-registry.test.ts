@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { z } from "zod";
+import { ModelGateway } from "../ai/model-gateway";
 import { evaluateActionPolicy } from "../policy/policy-engine";
 import {
   createDefaultCapabilityRegistry,
@@ -18,6 +20,7 @@ import type {
   CapabilityContext,
   CapabilityDefinition,
 } from "./capability-types";
+import type { ExternalModelProvider } from "./execution-contracts";
 
 const context = (): CapabilityContext => {
   const policy = evaluateActionPolicy("web.search");
@@ -101,6 +104,23 @@ test("CapabilityRegistry fails closed and adapters delegate through Action Gatew
       replayed: false,
     },
   });
+
+  const routed = await new CapabilityRouter(defaultRegistry).execute(
+    "web.search",
+    { query: "router test query" },
+    context(),
+  );
+  assert.deepEqual(routed, {
+    status: "completed",
+    output: {
+      delegatedTool: "web.search",
+      input: { query: "router test query" },
+    },
+    evidence: {
+      actionId: "action-test",
+      replayed: false,
+    },
+  });
 });
 
 test("foundation adapters preserve the existing tool names and risk boundaries", () => {
@@ -114,15 +134,17 @@ test("foundation adapters preserve the existing tool names and risk boundaries",
   assert.equal(modelConsultCapability.risk, "medium");
 });
 
-test("CapabilityRouter selects an explicit provider and fails closed on ambiguity", async () => {
+test("CapabilityRouter selects the first available provider by deterministic priority", async () => {
   const registry = new CapabilityRegistry();
   const calls: string[] = [];
-  const provider = (providerId: string, usable: boolean): CapabilityDefinition<
-    unknown,
-    unknown
-  > => ({
+  const provider = (
+    providerId: string,
+    usable: boolean,
+    priority: number,
+  ): CapabilityDefinition<unknown, unknown> => ({
     name: "test.search",
     providerId,
+    priority,
     description: providerId,
     risk: "low",
     async isUsable() {
@@ -133,37 +155,54 @@ test("CapabilityRouter selects an explicit provider and fails closed on ambiguit
       return providerId;
     },
   });
-  registry.register(provider("first", true));
-  registry.register(provider("second", true));
+  registry.register(provider("first", false, 1));
+  registry.register(provider("second", true, 2));
   const router = new CapabilityRouter(registry);
 
+  const selected = await router.resolve("test.search", context());
+  assert.equal(selected.providerId, "second");
+  assert.equal(
+    (await router.execute("test.search", {}, context())).status,
+    "completed",
+  );
+  assert.deepEqual(calls, ["second"]);
+});
+
+test("CapabilityRouter fails closed when equally preferred providers are available", async () => {
+  const registry = new CapabilityRegistry();
+  const provider = (providerId: string): CapabilityDefinition<
+    unknown,
+    unknown
+  > => ({
+    name: "test.ambiguous",
+    providerId,
+    priority: 1,
+    description: providerId,
+    risk: "low",
+    async isUsable() {
+      return true;
+    },
+    async execute() {
+      return providerId;
+    },
+  });
+  registry.register(provider("first"));
+  registry.register(provider("second"));
+
   await assert.rejects(
-    router.resolve("test.search", context()),
+    new CapabilityRouter(registry).resolve("test.ambiguous", context()),
     (error: unknown) =>
       error instanceof AmbiguousCapabilityError &&
       error.message.includes("first") &&
       error.message.includes("second"),
   );
-  const selected = await router.resolve(
-    { capability: "test.search", providerId: "second" },
-    context(),
-  );
-  assert.equal(selected.providerId, "second");
-  assert.equal(
-    await router.execute(
-      { capability: "test.search", providerId: "second" },
-      {},
-      context(),
-    ),
-    "second",
-  );
-  assert.deepEqual(calls, ["second"]);
 });
 
 test("CapabilityRouter treats unavailable providers and broken discovery as unavailable", async () => {
   const registry = new CapabilityRegistry();
+  const calls: string[] = [];
   registry.register({
-    name: "test.unavailable",
+    name: "test.all-unavailable",
     providerId: "offline",
     description: "offline",
     risk: "low",
@@ -171,7 +210,21 @@ test("CapabilityRouter treats unavailable providers and broken discovery as unav
       return false;
     },
     async execute() {
-      throw new Error("must not execute");
+      calls.push("offline");
+      return "must not execute";
+    },
+  });
+  registry.register({
+    name: "test.all-unavailable",
+    providerId: "offline-secondary",
+    description: "offline secondary",
+    risk: "low",
+    async isUsable() {
+      return false;
+    },
+    async execute() {
+      calls.push("offline-secondary");
+      return "must not execute";
     },
   });
   registry.register({
@@ -188,9 +241,18 @@ test("CapabilityRouter treats unavailable providers and broken discovery as unav
   });
   const router = new CapabilityRouter(registry);
   await assert.rejects(
-    router.resolve("test.unavailable", context()),
+    router.resolve("test.all-unavailable", context()),
     CapabilityUnavailableError,
   );
+  assert.deepEqual(
+    await router.execute("test.all-unavailable", {}, context()),
+    {
+      status: "unavailable",
+      error: "CAPABILITY_UNAVAILABLE",
+      capability: "test.all-unavailable",
+    },
+  );
+  assert.deepEqual(calls, []);
   await assert.rejects(
     router.resolve(
       { capability: "test.broken", provider: "broken" },
@@ -202,6 +264,57 @@ test("CapabilityRouter treats unavailable providers and broken discovery as unav
     router.resolve("test.missing", context()),
     CapabilityUnavailableError,
   );
+});
+
+test("model.consult routes through ModelGateway and returns a validated result", async () => {
+  let receivedTools: unknown = "not-checked";
+  const provider: ExternalModelProvider = {
+    async consult(request) {
+      receivedTools = (request as unknown as { tools?: unknown }).tools;
+      return {
+        status: "completed",
+        output: { answer: "validated" },
+      };
+    },
+  };
+  const registry = new CapabilityRegistry();
+  registry.register({
+    name: "model.consult",
+    providerId: "mock-model",
+    description: "Mock model provider",
+    risk: "medium",
+    async isUsable() {
+      return true;
+    },
+    async execute(input: { task: string }) {
+      const result = await new ModelGateway(provider).consult({
+        task: input.task,
+        responseSchema: z.object({ answer: z.string() }),
+      });
+      if (result.status === "failed") {
+        return {
+          status: "failed",
+          error: result.error,
+          retryable: result.retryable,
+        };
+      }
+      return {
+        status: "completed",
+        output: result.output,
+      };
+    },
+  });
+
+  const result = await new CapabilityRouter(registry).execute(
+    "model.consult",
+    { task: "Oceń evidence" },
+    context(),
+  );
+  assert.deepEqual(result, {
+    status: "completed",
+    output: { answer: "validated" },
+  });
+  assert.equal(receivedTools, undefined);
 });
 
 test("human.action adapter preserves Human Gateway continuation", async () => {

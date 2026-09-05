@@ -81,7 +81,22 @@ export class CapabilityRouter {
       }
       throw error;
     }
-    return route.definition.execute(input, context) as Promise<ExecutionResult>;
+    const result = await route.definition.execute(input, context);
+    if (
+      result &&
+      typeof result === "object" &&
+      "status" in result &&
+      (result.status === "completed" ||
+        result.status === "failed" ||
+        result.status === "human_required" ||
+        result.status === "unavailable")
+    ) {
+      return result as ExecutionResult;
+    }
+    return {
+      status: "completed",
+      output: result,
+    };
   }
 }
 
