@@ -1,0 +1,236 @@
+Claude przeanalizował raport z implementacji model.consultMany.
+
+Wniosek jest jednoznaczny:
+
+NIE dodawaj teraz adapterów Claude/Gemini/Grok.
+
+Najpierw zamknij realną pętlę z istniejącym providerem OpenAI:
+
+USER GOAL
+→ PRIMARY AGENT
+→ PRIMARY AGENT wybiera model.consultMany
+→ Policy
+→ CapabilityRouter
+→ model.consultMany
+→ MultiModelGateway
+→ provider
+→ wynik
+→ kontrolowane observation
+→ PRIMARY AGENT
+→ kolejna decyzja
+
+To jest teraz jedyny cel.
+
+1. Podłącz capability do decision loop
+
+PRIMARY AGENT musi mieć możliwość samodzielnego wybrania:
+
+model.consultMany
+
+Nie przebudowuj generateModelDecision.
+
+Dodaj najmniejszy możliwy mechanizm pozwalający istniejącemu decision loop wybrać tę capability.
+
+Jeżeli najtańszy jest capability_call, dodaj go.
+
+Jeżeli prostszy i bezpieczniejszy jest adapter do obecnego tool_call, użyj adaptera.
+
+Nie twórz równoległego systemu orkiestracji.
+
+2. Dodaj jasne kryterium użycia
+
+PRIMARY AGENT NIE powinien używać model.consultMany przy każdym zadaniu.
+
+W opisie capability/prompt context zaznacz, że konsultacja wielu modeli jest uzasadniona przede wszystkim, gdy:
+
+* istnieje istotna niepewność;
+* kilka rozsądnych interpretacji/strategii może prowadzić do różnych decyzji;
+* potrzebna jest niezależna krytyka rozwiązania;
+* decyzja jest kosztowna lub trudna do odwrócenia;
+* wcześniejsza próba nie rozwiązała problemu;
+* użytkownik jawnie prosi o konsultację wielu modeli.
+
+Nie używaj jej do prostych zadań, które PRIMARY AGENT może rozwiązać bez konsultacji.
+
+Nie buduj teraz osobnego klasyfikatora.
+
+To ma być mała reguła wyboru capability.
+
+3. Kontrolowane observation
+
+Nie wkładaj bez ograniczeń pełnych odpowiedzi wszystkich providerów do kolejnego promptu PRIMARY AGENT.
+
+Dodaj minimalny kontrakt observation, np.:
+
+type MultiModelConsultObservation = {
+  status: "completed" | "partial" | "failed";
+  requestedProviders: string[];
+  completedProviders: string[];
+  failedProviders: string[];
+  responses: Array<{
+    providerId: string;
+    model?: string;
+    status: "completed" | "failed" | "unavailable";
+    output?: unknown;
+    error?: string;
+  }>;
+};
+
+Dostosuj do istniejących typów.
+
+Najważniejsze:
+
+* zachowaj provenance;
+* zachowaj indywidualne wyniki;
+* nie duplikuj niepotrzebnie danych;
+* zastosuj rozsądny limit wielkości tekstowego outputu przekazywanego do następnej decyzji;
+* truncation musi być jawnie oznaczone;
+* nie wymyślaj jeszcze modelowego summarizera.
+
+Pełny backend result może pozostać dostępny tam, gdzie jest obecnie przechowywany.
+
+PRIMARY AGENT ma dostać wystarczające observation do kolejnej decyzji, ale nie cały nieograniczony payload.
+
+4. Observation wraca do normalnej pętli
+
+Po wykonaniu capability wynik musi wejść do istniejącego mechanizmu:
+
+stepResults / completedResults
+
+tak aby następne:
+
+generateModelDecision(...)
+
+rzeczywiście otrzymało wynik konsultacji.
+
+Nie twórz osobnego consultation decision engine.
+
+5. Zachowaj istniejące granice
+
+Musi pozostać:
+
+PRIMARY AGENT = decision owner
+
+External model:
+
+* nie zmienia GOAL;
+* nie zmienia PLAN;
+* nie wykonuje tools;
+* nie finalizuje tasku;
+* nie wybiera kolejnych capabilities.
+
+Wynik konsultanta jest tylko observation/advice.
+
+PRIMARY AGENT decyduje, co z nim zrobić.
+
+6. Partial success
+
+Przykład:
+
+OpenAI → completed
+Claude → unavailable
+Gemini → unavailable
+Grok → unavailable
+
+nie może automatycznie oznaczać błędu całego tasku.
+
+PRIMARY AGENT powinien otrzymać:
+
+status: partial
+
+oraz informację, kto odpowiedział i kto nie.
+
+Potem PRIMARY AGENT sam podejmuje kolejną decyzję.
+
+7. Na razie jeden realny provider jest OK
+
+Do udowodnienia pętli wystarczy istniejący:
+
+openai
+
+Nie implementuj teraz:
+
+* Claude adapter;
+* Gemini adapter;
+* Grok adapter.
+
+Najpierw udowodnij sterowanie capability przez PRIMARY AGENT.
+
+8. Nie dotykaj
+
+Nie implementuj teraz:
+
+* Memory Router;
+* Capability Acquisition;
+* Capability Health;
+* MCP;
+* A2A;
+* browser automation;
+* Android;
+* Local Agent;
+* specjalnego synthesis engine;
+* zmian research flow;
+* refaktoru całego model layer;
+* UI.
+
+9. Focused verification
+
+Tylko małe testy:
+
+A.
+PRIMARY AGENT może wybrać model.consultMany.
+
+B.
+Wywołanie przechodzi przez Policy + CapabilityRouter.
+
+C.
+Wynik konsultacji zostaje zapisany jako observation/step result.
+
+D.
+Następne generateModelDecision rzeczywiście otrzymuje to observation.
+
+E.
+partial pozostaje wartościowym observation.
+
+F.
+Duży output jest ograniczany przed następną decyzją i truncation jest jawnie oznaczone.
+
+G.
+External model result nie może sam ustawić FINAL/GOAL/PLAN ani uruchomić capability.
+
+Nie uruchamiaj pełnego suite ani live E2E.
+
+10. Kryterium ukończenia
+
+Nie raportuj sukcesu tylko dlatego, że capability jest routowalna.
+
+Musi działać:
+
+PRIMARY AGENT decision #1
+→ model.consultMany
+→ consultation result
+→ observation
+→ PRIMARY AGENT decision #2
+
+i decision #2 musi faktycznie widzieć wynik decision #1.
+
+Raport
+
+Podaj:
+
+1. zmienione pliki;
+2. dokładny decision contract;
+3. kryterium, kiedy PRIMARY AGENT może wybrać consultMany;
+4. format observation;
+5. limit/truncation observation;
+6. dokładny runtime flow;
+7. wyniki focused tests;
+8. czy istnieje już realny flow decision #1 → consultMany → decision #2.
+
+Na końcu:
+
+NEW CAPABILITY:
+
+wpisz tylko jeśli jest prawdziwe:
+
+PRIMARY AGENT potrafi sam zdecydować o konsultacji modelowej, wykonać ją i wykorzystać wynik jako observation przy swojej następnej decyzji.
