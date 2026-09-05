@@ -12,3 +12,4 @@
 - [Granica fallbacku quota modelu](model-quota-fallback-boundary.md) — quota providera nie może być zapisywana jako awaria wcześniej zaplanowanego narzędzia webowego.
 - [Jakość zapytań Bing RSS](bing-rss-query-quality.md) — długi prompt i brak rynku destabilizują wyniki; wysyłaj krótkie query z jawnym market/language.
 - [Iteracyjny research celu](iterative-research-boundary.md) — research ocenia pokrycie żądanych kategorii, zbiera różne źródła i kończy po małym limicie z częściowym wynikiem.
+- [Foundation capabilities](capability-foundation.md) — Capability Registry jest kompatybilną warstwą nad Tool Registry i Action Gateway, bez zmiany bieżącej pętli runtime.
