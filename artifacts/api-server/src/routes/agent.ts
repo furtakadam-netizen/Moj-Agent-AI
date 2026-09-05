@@ -37,31 +37,149 @@ import {
   TaskStateConflictError,
 } from "../modules/orchestrator/orchestrator";
 import { LOCAL_CAPABILITIES } from "../modules/local/capabilities";
+import { createDefaultCapabilityRegistry } from "../modules/capabilities/capability-adapters";
+import {
+  CapabilityRouter,
+  type CapabilityStatus,
+} from "../modules/capabilities/capability-router";
+import type { CapabilityContext } from "../modules/capabilities/capability-types";
 
 const router: IRouter = Router();
+const capabilityRouter = new CapabilityRouter(createDefaultCapabilityRegistry());
 
-router.get("/agent/status", (_req, res) => {
+const createCapabilityStatusContext = (): CapabilityContext => {
+  const policy = evaluateActionPolicy("agent.message");
+  if (policy.decision !== "allow") {
+    throw new Error("Agent status discovery requires an allow policy grant");
+  }
+
+  return {
+    idempotencyKey: "agent-status-discovery",
+    planId: "agent-status",
+    stepId: "capability-discovery",
+    policyGrant: policy.grant,
+    actionGateway: {
+      async executeRegisteredToolAction() {
+        throw new Error("Capability discovery must not execute registered tools");
+      },
+      async executeLocalAction() {
+        throw new Error("Capability discovery must not execute local actions");
+      },
+      async executeHumanAction() {
+        throw new Error("Capability discovery must not execute human actions");
+      },
+    },
+  };
+};
+
+const toolStateForCapability = (
+  capability: string,
+  statusByCapability: Map<string, CapabilityStatus>,
+  fallback: "ready" | "planned" | "limited",
+): "ready" | "planned" | "limited" => {
+  const status = statusByCapability.get(capability);
+  return status?.state === "unavailable" ? "limited" : status?.state ?? fallback;
+};
+
+router.get("/agent/status", async (_req, res) => {
+  const capabilityStatus = await capabilityRouter.listStatus(
+    createCapabilityStatusContext(),
+  );
+  const statusByCapability = new Map(
+    capabilityStatus.map((status) => [status.capability, status]),
+  );
   const data = GetAgentStatusResponse.parse({
     name: "Mój Agent AI",
-    state: "ready",
+    state: capabilityStatus.some((status) => status.state === "unavailable")
+      ? "limited"
+      : "ready",
     privacy: "Pamięć użytkownika pozostaje na urządzeniu",
     capabilities: [...LOCAL_CAPABILITIES],
     tools: [
       { id: "flights.search", label: "Loty", state: "ready" },
       { id: "hotels.search", label: "Hotele", state: "ready" },
       { id: "transport.search", label: "Transport", state: "ready" },
-      { id: "web.search", label: "Internet — wyszukiwanie", state: "ready" },
-      { id: "web.fetch", label: "Internet — treść stron", state: "ready" },
-      { id: "local.echo", label: "Urządzenie lokalne — echo", state: "ready" },
-      { id: "local.system_info", label: "Urządzenie lokalne — informacje systemowe", state: "ready" },
-      { id: "local.files.list", label: "Urządzenie lokalne — lista plików", state: "ready" },
-      { id: "local.files.read", label: "Urządzenie lokalne — odczyt plików", state: "ready" },
-      { id: "local.files.write", label: "Urządzenie lokalne — zapis plików (approval)", state: "ready" },
-      { id: "local.clipboard.read", label: "Urządzenie lokalne — odczyt schowka", state: "ready" },
-      { id: "local.clipboard.write", label: "Urządzenie lokalne — zapis schowka (approval)", state: "ready" },
-      { id: "local.notification", label: "Urządzenie lokalne — powiadomienie", state: "ready" },
+      {
+        id: "web.search",
+        label: "Internet — wyszukiwanie",
+        state: toolStateForCapability("web.search", statusByCapability, "ready"),
+      },
+      {
+        id: "web.fetch",
+        label: "Internet — treść stron",
+        state: toolStateForCapability("web.fetch", statusByCapability, "ready"),
+      },
+      {
+        id: "local.echo",
+        label: "Urządzenie lokalne — echo",
+        state: toolStateForCapability("local.echo", statusByCapability, "ready"),
+      },
+      {
+        id: "local.system_info",
+        label: "Urządzenie lokalne — informacje systemowe",
+        state: toolStateForCapability(
+          "local.system_info",
+          statusByCapability,
+          "ready",
+        ),
+      },
+      {
+        id: "local.files.list",
+        label: "Urządzenie lokalne — lista plików",
+        state: toolStateForCapability(
+          "local.files.list",
+          statusByCapability,
+          "ready",
+        ),
+      },
+      {
+        id: "local.files.read",
+        label: "Urządzenie lokalne — odczyt plików",
+        state: toolStateForCapability(
+          "local.files.read",
+          statusByCapability,
+          "ready",
+        ),
+      },
+      {
+        id: "local.files.write",
+        label: "Urządzenie lokalne — zapis plików (approval)",
+        state: toolStateForCapability(
+          "local.files.write",
+          statusByCapability,
+          "ready",
+        ),
+      },
+      {
+        id: "local.clipboard.read",
+        label: "Urządzenie lokalne — odczyt schowka",
+        state: toolStateForCapability(
+          "local.clipboard.read",
+          statusByCapability,
+          "ready",
+        ),
+      },
+      {
+        id: "local.clipboard.write",
+        label: "Urządzenie lokalne — zapis schowka (approval)",
+        state: toolStateForCapability(
+          "local.clipboard.write",
+          statusByCapability,
+          "ready",
+        ),
+      },
+      {
+        id: "local.notification",
+        label: "Urządzenie lokalne — powiadomienie",
+        state: toolStateForCapability(
+          "local.notification",
+          statusByCapability,
+          "ready",
+        ),
+      },
       { id: "cars.search", label: "Samochody", state: "planned" },
     ],
+    capabilityStatus,
   });
   res.json(data);
 });

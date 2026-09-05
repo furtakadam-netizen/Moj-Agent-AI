@@ -71,6 +71,22 @@ export class CapabilityRegistry {
     return [...(this.definitions.get(name)?.keys() ?? [])];
   }
 
+  async listAvailableProviders(
+    name: string,
+    context: CapabilityContext,
+  ): Promise<string[]> {
+    const providers = this.definitions.get(name);
+    if (!providers) return [];
+
+    const available: string[] = [];
+    for (const [providerId, definition] of providers) {
+      if (await this.isUsable(definition, context)) {
+        available.push(providerId);
+      }
+    }
+    return available;
+  }
+
   list(): CapabilityDefinition<unknown, unknown>[] {
     return [...this.definitions.values()].flatMap((providers) => [
       ...providers.values(),

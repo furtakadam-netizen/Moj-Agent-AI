@@ -339,7 +339,11 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/AgentTool"
-      required: [name, state, privacy, capabilities, tools]
+        capabilityStatus:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentCapabilityStatus"
+      required: [name, state, privacy, capabilities, tools, capabilityStatus]
     AgentTool:
       type: object
       properties:
@@ -351,6 +355,24 @@ components:
           type: string
           enum: [ready, planned, limited]
       required: [id, label, state]
+    AgentCapabilityStatus:
+      type: object
+      properties:
+        capability:
+          type: string
+        state:
+          type: string
+          enum: [ready, unavailable]
+        providerId:
+          type: string
+        availableProviders:
+          type: array
+          items:
+            type: string
+        reason:
+          type: string
+          enum: [no_provider, ambiguous]
+      required: [capability, state, availableProviders]
     MemoryContext:
       type: object
       properties:

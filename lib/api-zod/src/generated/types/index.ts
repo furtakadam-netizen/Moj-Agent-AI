@@ -6,6 +6,9 @@
  * OpenAPI spec version: 0.1.0
  */
 
+export * from './agentCapabilityStatus';
+export * from './agentCapabilityStatusReason';
+export * from './agentCapabilityStatusState';
 export * from './agentMessageInput';
 export * from './agentMessageResponse';
 export * from './agentMessageResponseIntent';

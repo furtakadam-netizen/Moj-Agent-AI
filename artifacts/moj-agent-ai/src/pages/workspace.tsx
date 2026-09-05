@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'wouter';
 import { useGetAgentStatus, useHealthCheck, useSearchFlights, useCreateAgentTask, useDecideAgentTask, useListHumanActions, useCompleteHumanAction, getGetAgentStatusQueryKey, getHealthCheckQueryKey, getListHumanActionsQueryKey } from '@workspace/api-client-react';
-import type { AgentMessageResponse, AgentTaskResponse, MemoryContext, FlightSearchResponse, HumanAction } from '@workspace/api-client-react';
+import type { AgentMessageResponse, AgentTaskResponse, MemoryContext, FlightSearchResponse, HumanAction, AgentStatus } from '@workspace/api-client-react';
 import { ArrowUp, CalendarDays, Check, ChevronDown, Copy, FileText, LoaderCircle, LockKeyhole, MessageSquareText, Plane, RefreshCw, Search, Send, SlidersHorizontal, Terminal, UserRound, X, Zap, Activity } from 'lucide-react';
 import { AgentMark, AgentShell } from '@/components/agent-shell';
 
@@ -139,13 +139,48 @@ function MemoryRail({ memory, setMemory }: { memory: MemoryContext; setMemory: (
 
 function EyeIcon() { return <span className="flex h-5 w-5 items-center justify-center rounded-full bg-primary/10 text-primary"><LockKeyhole size={11} /></span>; }
 
-function StatusPanel({ status, loading, error, onRetry }: { status?: { name: string; state: string; privacy: string; capabilities: string[]; tools: { id: string; label: string; state: string }[] }; loading: boolean; error: boolean; onRetry: () => void }) {
+function StatusPanel({ status, loading, error, onRetry }: { status?: AgentStatus; loading: boolean; error: boolean; onRetry: () => void }) {
   if (loading) return <div className="rounded-[22px] border border-border bg-card p-5"><div className="h-4 w-32 animate-pulse rounded bg-muted" /><div className="mt-4 h-16 animate-pulse rounded-xl bg-muted" /></div>;
   if (error || !status) return <div className="rounded-[22px] border border-destructive/20 bg-destructive/5 p-5" data-testid="status-agent-error"><p className="text-sm font-semibold">Status agenta niedostępny</p><p className="mt-1 text-xs text-muted-foreground">Możesz nadal pisać. Spróbuj odświeżyć za chwilę.</p><button type="button" onClick={onRetry} className="mt-3 inline-flex items-center gap-2 text-xs font-semibold text-destructive" data-testid="button-retry-status"><RefreshCw size={13} /> Spróbuj ponownie</button></div>;
+  const capabilityById = new Map(status.capabilityStatus.map((capability) => [capability.capability, capability]));
+  const providerLabel = (capability: AgentStatus['capabilityStatus'][number]) => capability.state === 'ready'
+    ? `provider: ${capability.providerId ?? 'wybrany'}`
+    : capability.reason === 'ambiguous'
+      ? `wieloznaczne (${capability.availableProviders.join(', ')})`
+      : 'provider niedostępny';
+  const toolRows = status.tools.map((tool) => {
+    const capability = capabilityById.get(tool.id);
+    return (
+      <div className="flex items-center justify-between gap-3 text-xs" key={tool.id}>
+        <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
+          <DotStatus state={tool.state} />
+          <span className="min-w-0 truncate">
+            {tool.label}
+            {capability?.providerId && <span className="ml-1.5 font-mono-app text-[9px] text-muted-foreground/55">· {capability.providerId}</span>}
+          </span>
+        </span>
+        <span className="shrink-0 font-mono-app text-[9px] text-muted-foreground/60">
+          {tool.state === 'ready' ? 'gotowe' : tool.state === 'planned' ? 'wkrótce' : 'ograniczone'}
+        </span>
+      </div>
+    );
+  });
+  const capabilityRows = status.capabilityStatus.map((capability) => (
+    <div className="flex items-center justify-between gap-3 text-xs" key={capability.capability} data-testid={`capability-status-${capability.capability}`}>
+      <span className="flex min-w-0 items-center gap-2 text-muted-foreground">
+        <DotStatus state={capability.state} />
+        <span className="truncate">{capability.capability}</span>
+      </span>
+      <span className={`shrink-0 text-right font-mono-app text-[9px] ${capability.state === 'ready' ? 'text-primary' : 'text-destructive/80'}`}>
+        {providerLabel(capability)}
+      </span>
+    </div>
+  ));
   return <div className="rounded-[22px] border border-border bg-card p-5 shadow-xs" data-testid="panel-agent-status">
     <div className="flex items-center justify-between"><div className="flex items-center gap-2"><span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary/60" /><span className="relative inline-flex h-2 w-2 rounded-full bg-primary" /></span><span className="font-mono-app text-[10px] uppercase tracking-[0.15em] text-primary">{status.state === 'ready' ? 'agent gotowy' : status.state}</span></div><span className="font-mono-app text-[9px] text-muted-foreground">v. lokalny</span></div>
     <div className="mt-4 flex items-end justify-between"><div><h2 className="font-display text-lg font-semibold">{status.name}</h2><p className="mt-1 text-xs text-muted-foreground">{status.privacy}</p></div><Activity size={20} className="text-primary/45" /></div>
-    <div className="mt-5 border-t border-border pt-4"><p className="mb-2 font-mono-app text-[9px] uppercase tracking-[0.15em] text-muted-foreground">narzędzia</p><div className="space-y-2">{status.tools.map((tool) => <div className="flex items-center justify-between text-xs" key={tool.id}><span className="flex items-center gap-2 text-muted-foreground"><DotStatus state={tool.state} />{tool.label}</span><span className="font-mono-app text-[9px] text-muted-foreground/60">{tool.state === 'ready' ? 'gotowe' : tool.state === 'planned' ? 'wkrótce' : 'ograniczone'}</span></div>)}</div><p className="mt-4 text-[10px] leading-4 text-muted-foreground/70"><span className="font-semibold text-foreground">{status.capabilities.length} możliwości</span> aktywnych dla tego agenta</p></div>
+    <div className="mt-5 border-t border-border pt-4"><p className="mb-2 font-mono-app text-[9px] uppercase tracking-[0.15em] text-muted-foreground">narzędzia</p><div className="space-y-2">{toolRows}</div>
+    <div className="mt-5 border-t border-border pt-4"><div className="mb-2 flex items-center justify-between"><p className="font-mono-app text-[9px] uppercase tracking-[0.15em] text-muted-foreground">capabilities / provider</p><span className="font-mono-app text-[9px] text-muted-foreground/55">{status.capabilityStatus.length}</span></div><div className="space-y-2">{capabilityRows}</div><p className="mt-4 text-[10px] leading-4 text-muted-foreground/70"><span className="font-semibold text-foreground">{status.capabilityStatus.filter((capability) => capability.state === 'ready').length} możliwości</span> aktywnych dla tego agenta</p></div></div>
   </div>;
 }
 

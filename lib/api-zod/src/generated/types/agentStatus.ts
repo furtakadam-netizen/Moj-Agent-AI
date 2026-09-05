@@ -5,6 +5,7 @@
  * API specification
  * OpenAPI spec version: 0.1.0
  */
+import type { AgentCapabilityStatus } from './agentCapabilityStatus';
 import type { AgentStatusState } from './agentStatusState';
 import type { AgentTool } from './agentTool';
 import type { LocalCapability } from './localCapability';
@@ -15,4 +16,5 @@ export interface AgentStatus {
   privacy: string;
   capabilities: LocalCapability[];
   tools: AgentTool[];
+  capabilityStatus: AgentCapabilityStatus[];
 }

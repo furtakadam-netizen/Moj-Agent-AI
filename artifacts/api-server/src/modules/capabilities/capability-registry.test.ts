@@ -330,6 +330,55 @@ test("CapabilityRouter fails closed when equally preferred providers are availab
   );
 });
 
+test("CapabilityRouter exposes selected and unavailable provider status without fallback", async () => {
+  const registry = new CapabilityRegistry();
+  const provider = (
+    capability: string,
+    providerId: string,
+    usable: boolean,
+    priority = 1,
+  ): CapabilityDefinition<unknown, unknown> => ({
+    name: capability,
+    providerId,
+    priority,
+    description: providerId,
+    risk: "low",
+    async isUsable() {
+      return usable;
+    },
+    async execute() {
+      return providerId;
+    },
+  });
+  registry.register(provider("test.selected", "offline", false));
+  registry.register(provider("test.selected", "live", true, 2));
+  registry.register(provider("test.unavailable", "offline", false));
+  registry.register(provider("test.ambiguous", "first", true));
+  registry.register(provider("test.ambiguous", "second", true));
+
+  const status = await new CapabilityRouter(registry).listStatus(context());
+  assert.deepEqual(status, [
+    {
+      capability: "test.ambiguous",
+      state: "unavailable",
+      availableProviders: ["first", "second"],
+      reason: "ambiguous",
+    },
+    {
+      capability: "test.selected",
+      state: "ready",
+      providerId: "live",
+      availableProviders: ["live"],
+    },
+    {
+      capability: "test.unavailable",
+      state: "unavailable",
+      availableProviders: [],
+      reason: "no_provider",
+    },
+  ]);
+});
+
 test("CapabilityRouter treats unavailable providers and broken discovery as unavailable", async () => {
   const registry = new CapabilityRegistry();
   const calls: string[] = [];

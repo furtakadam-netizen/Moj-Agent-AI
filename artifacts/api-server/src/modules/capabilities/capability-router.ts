@@ -1,4 +1,8 @@
-import { CapabilityRegistry } from "./capability-registry";
+import {
+  AmbiguousCapabilityError,
+  CapabilityRegistry,
+  CapabilityUnavailableError,
+} from "./capability-registry";
 import type { ExecutionResult } from "./execution-contracts";
 import type {
   CapabilityContext,
@@ -17,6 +21,14 @@ export type CapabilityRoute = {
   capability: string;
   providerId: string;
   definition: CapabilityDefinition<unknown, unknown>;
+};
+
+export type CapabilityStatus = {
+  capability: string;
+  state: "ready" | "unavailable";
+  providerId?: string;
+  availableProviders: string[];
+  reason?: "no_provider" | "ambiguous";
 };
 
 const selectionParts = (
@@ -58,6 +70,42 @@ export class CapabilityRouter {
       parts.capability,
       context,
       parts.providerId,
+    );
+  }
+
+  async listStatus(context: CapabilityContext): Promise<CapabilityStatus[]> {
+    const capabilities = [
+      ...new Set(this.registry.list().map((definition) => definition.name)),
+    ].sort();
+
+    return Promise.all(
+      capabilities.map(async (capability): Promise<CapabilityStatus> => {
+        const availableProviders = await this.registry.listAvailableProviders(
+          capability,
+          context,
+        );
+        try {
+          const route = await this.resolve(capability, context);
+          return {
+            capability,
+            state: "ready",
+            providerId: route.providerId,
+            availableProviders,
+          };
+        } catch (error) {
+          return {
+            capability,
+            state: "unavailable",
+            availableProviders,
+            reason:
+              error instanceof AmbiguousCapabilityError
+                ? "ambiguous"
+                : error instanceof CapabilityUnavailableError
+                  ? "no_provider"
+                  : "no_provider",
+          };
+        }
+      }),
     );
   }
 

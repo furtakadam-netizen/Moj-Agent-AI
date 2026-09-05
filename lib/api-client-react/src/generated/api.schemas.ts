@@ -47,12 +47,37 @@ export interface AgentTool {
   state: AgentToolState;
 }
 
+export type AgentCapabilityStatusState = typeof AgentCapabilityStatusState[keyof typeof AgentCapabilityStatusState];
+
+
+export const AgentCapabilityStatusState = {
+  ready: 'ready',
+  unavailable: 'unavailable',
+} as const;
+
+export type AgentCapabilityStatusReason = typeof AgentCapabilityStatusReason[keyof typeof AgentCapabilityStatusReason];
+
+
+export const AgentCapabilityStatusReason = {
+  no_provider: 'no_provider',
+  ambiguous: 'ambiguous',
+} as const;
+
+export interface AgentCapabilityStatus {
+  capability: string;
+  state: AgentCapabilityStatusState;
+  providerId?: string;
+  availableProviders: string[];
+  reason?: AgentCapabilityStatusReason;
+}
+
 export interface AgentStatus {
   name: string;
   state: AgentStatusState;
   privacy: string;
   capabilities: LocalCapability[];
   tools: AgentTool[];
+  capabilityStatus: AgentCapabilityStatus[];
 }
 
 export type MemoryMessageRole = typeof MemoryMessageRole[keyof typeof MemoryMessageRole];

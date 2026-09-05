@@ -30,6 +30,13 @@ export const GetAgentStatusResponse = zod.object({
   "id": zod.string(),
   "label": zod.string(),
   "state": zod.enum(['ready', 'planned', 'limited'])
+})),
+  "capabilityStatus": zod.array(zod.object({
+  "capability": zod.string(),
+  "state": zod.enum(['ready', 'unavailable']),
+  "providerId": zod.string().optional(),
+  "availableProviders": zod.array(zod.string()),
+  "reason": zod.enum(['no_provider', 'ambiguous']).optional()
 }))
 })
 
