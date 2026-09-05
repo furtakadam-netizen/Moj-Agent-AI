@@ -11,8 +11,10 @@ import {
 import { createPlanDraft } from "../orchestrator/planner";
 import {
   evaluateResearchState,
+  nextAutonomousResearchFetchUrl,
   setModelDecisionProviderForTests,
 } from "../ai/provider";
+import type { ModelDecisionContext } from "../ai/provider";
 import { fetchWebPage, normalizeSearchQuery, searchWeb } from "./provider";
 
 const memory: MemoryContext = {
@@ -737,6 +739,82 @@ test("partial research fetches ranked navigation sources after repeated searches
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("fetched navigation links expose only the matching product as next source", () => {
+  const categoryUrl = "https://www.samsung.com/nl/smartphones/";
+  const productUrl =
+    "https://www.samsung.com/nl/smartphones/galaxy-s26-ultra/buy/";
+  const context: ModelDecisionContext = {
+    originalRequest:
+      "Sprawdź cenę i dostępność Samsung Galaxy S26 Ultra 512 GB w Holandii.",
+    plan: [],
+    memory,
+    stepResults: [
+      {
+        sequence: 1,
+        toolName: "web.search",
+        input: {
+          query:
+            "Samsung Galaxy S26 Ultra 512 GB price availability Netherlands",
+        },
+        result: {
+          query:
+            "Samsung Galaxy S26 Ultra 512 GB price availability Netherlands",
+          results: [
+            {
+              title: "Samsung smartphones Netherlands category",
+              url: categoryUrl,
+              snippet:
+                "Samsung Galaxy S26 Ultra category and product navigation for Netherlands.",
+            },
+          ],
+        },
+      },
+      {
+        sequence: 2,
+        toolName: "web.fetch",
+        input: { url: categoryUrl },
+        result: {
+          url: categoryUrl,
+          title: "Samsung smartphones Netherlands",
+          text: "Samsung Galaxy S26 Ultra category navigation for the Netherlands.",
+          links: [
+            { title: "Galaxy S26 Ultra product/buy", url: productUrl },
+            {
+              title: "Galaxy Z Fold product/buy",
+              url: "https://www.samsung.com/nl/smartphones/galaxy-z-fold/",
+            },
+            {
+              title: "Samsung account",
+              url: "https://account.samsung.com/nl/",
+            },
+            {
+              title: "Samsung TVs",
+              url: "https://www.samsung.com/nl/tvs/",
+            },
+          ],
+        },
+      },
+    ],
+  };
+
+  assert.equal(nextAutonomousResearchFetchUrl(context), productUrl);
+  const state = evaluateResearchState(context);
+  assert.equal(
+    state.slots.some(
+      (slot) =>
+        slot.id === "pricing:netherlands" && slot.status !== "CONFIRMED",
+    ),
+    true,
+  );
+  assert.equal(
+    state.slots.some(
+      (slot) =>
+        slot.id === "availability:netherlands" && slot.status !== "CONFIRMED",
+    ),
+    true,
+  );
 });
 
 test("research returns a tool-only partial result when final synthesis quota is exhausted", async () => {

@@ -602,6 +602,18 @@ const webSearchResults = (
     : [];
 };
 
+const webFetchDiscoveredLinks = (
+  step: ModelDecisionContext["stepResults"][number],
+): Record<string, unknown>[] => {
+  const result = asResultRecord(step.result);
+  return Array.isArray(result?.links)
+    ? result.links.filter(
+        (item): item is Record<string, unknown> =>
+          Boolean(item) && typeof item === "object" && !Array.isArray(item),
+      )
+    : [];
+};
+
 const researchSteps = (
   steps: ModelDecisionContext["stepResults"],
 ): ModelDecisionContext["stepResults"] =>
@@ -1286,6 +1298,15 @@ const sourceMatchesNavigationSubject = (
   sourceMatchesSubject(sourceText, subject.familyAnchor) ||
   sourceMatchesSubject(sourceText, subject.anchor);
 
+const sourceMatchesDiscoveredSubject = (
+  sourceText: string,
+  target: ResearchActionTarget,
+  subject: ResearchSubject,
+): boolean =>
+  target.candidate
+    ? sourceMatchesSubject(sourceText, target.candidate)
+    : sourceMatchesNavigationSubject(sourceText, target, subject);
+
 const navigationSourceRank = (url: string, sourceText: string): number => {
   const domain = urlDomain(url);
   const lowValue = /\b(category|categories|listing|listings|homepage|home|redirect|search results|all smartphones)\b/i.test(
@@ -1340,11 +1361,34 @@ const nextUnfetchedWebSource = (
         return PRODUCT_MODEL_PATTERN.test(text) ? "product" : "other";
       }),
   );
-  const candidates = webSearchResults(latestSearch)
-    .map((result) => {
-      const url = typeof result.url === "string" ? result.url : "";
-      const sourceText = resultText(result);
-      const subjectMatch = sourceMatchesNavigationSubject(sourceText, target, subject);
+  const sourceCandidates = [
+    ...webSearchResults(latestSearch).map((source) => ({
+      source,
+      discovered: false,
+      inheritedText: "",
+    })),
+    ...context.stepResults
+      .filter((step) => step.toolName === "web.fetch")
+      .flatMap((step) => {
+        const inheritedText = resultText(step.result);
+        const parentRelevant =
+          sourceMatchesNavigationSubject(inheritedText, target, subject) &&
+          (!target.market || target.market.evidencePattern.test(inheritedText));
+        if (!parentRelevant) return [];
+        return webFetchDiscoveredLinks(step).map((source) => ({
+          source,
+          discovered: true,
+          inheritedText,
+        }));
+      }),
+  ];
+  const candidates = sourceCandidates
+    .map(({ source, discovered, inheritedText }) => {
+      const url = typeof source.url === "string" ? source.url : "";
+      const sourceText = resultText(source);
+      const subjectMatch = discovered
+        ? sourceMatchesDiscoveredSubject(sourceText, target, subject)
+        : sourceMatchesNavigationSubject(sourceText, target, subject);
       const lowValue =
         /\b(category|categories|listing|listings|homepage|home|redirect|search results|all smartphones)\b/i.test(
           sourceText,
@@ -1355,7 +1399,8 @@ const nextUnfetchedWebSource = (
           ? "product"
           : "other";
       const marketBinding = target.market
-        ? target.market.evidencePattern.test(sourceText)
+        ? target.market.evidencePattern.test(sourceText) ||
+          target.market.evidencePattern.test(inheritedText)
         : true;
       const otherMarketBinding = MARKET_DEFINITIONS.some(
         (market) =>
@@ -1419,6 +1464,47 @@ export const nextAutonomousResearchFetchUrl = (
   return undefined;
 };
 
+type ResearchSourceMatch = {
+  source: Record<string, unknown>;
+  discovered: boolean;
+  inheritedText: string;
+};
+
+const researchSourceForUrl = (
+  context: ModelDecisionContext,
+  url: string,
+): ResearchSourceMatch | undefined => {
+  const canonicalUrl = canonicalSourceUrl(url);
+  const searchSource = context.stepResults
+    .filter((step) => step.toolName === "web.search")
+    .flatMap(webSearchResults)
+    .find(
+      (source) =>
+        typeof source.url === "string" &&
+        canonicalSourceUrl(source.url) === canonicalUrl,
+    );
+  if (searchSource) {
+    return { source: searchSource, discovered: false, inheritedText: "" };
+  }
+  for (const step of context.stepResults.filter(
+    (candidate) => candidate.toolName === "web.fetch",
+  )) {
+    const discoveredSource = webFetchDiscoveredLinks(step).find(
+      (source) =>
+        typeof source.url === "string" &&
+        canonicalSourceUrl(source.url) === canonicalUrl,
+    );
+    if (discoveredSource) {
+      return {
+        source: discoveredSource,
+        discovered: true,
+        inheritedText: resultText(step.result),
+      };
+    }
+  }
+  return undefined;
+};
+
 const validateResearchSearchQuery = (
   context: ModelDecisionContext,
   rawQuery: string,
@@ -1444,16 +1530,9 @@ const validateResearchFetchUrl = (
   context: ModelDecisionContext,
   url: string,
 ): boolean => {
-  const source = context.stepResults
-    .filter((step) => step.toolName === "web.search")
-    .flatMap(webSearchResults)
-    .find(
-      (result) =>
-        typeof result.url === "string" &&
-        canonicalSourceUrl(result.url) === canonicalSourceUrl(url),
-    );
-  if (!source) return false;
-  const sourceText = resultText(source);
+  const sourceMatch = researchSourceForUrl(context, url);
+  if (!sourceMatch) return false;
+  const sourceText = resultText(sourceMatch.source);
   const subject = researchSubject(context);
   const state = evaluateResearchState(context);
   return fetchableResearchSlots(state).some((slot) => {
@@ -1462,8 +1541,21 @@ const validateResearchFetchUrl = (
     );
     if (!definition) return false;
     const target = researchActionTarget(context, definition);
-    if (!sourceMatchesNavigationSubject(sourceText, target, subject)) return false;
-    if (target.market && !target.market.evidencePattern.test(sourceText)) {
+    const subjectMatch = sourceMatch.discovered
+      ? sourceMatchesDiscoveredSubject(sourceText, target, subject)
+      : sourceMatchesNavigationSubject(sourceText, target, subject);
+    if (!subjectMatch) return false;
+    if (
+      target.market &&
+      !target.market.evidencePattern.test(sourceText) &&
+      !target.market.evidencePattern.test(sourceMatch.inheritedText)
+    ) {
+      return false;
+    }
+    if (
+      sourceMatch.discovered &&
+      !sourceMatchesNavigationSubject(sourceMatch.inheritedText, target, subject)
+    ) {
       return false;
     }
     return true;

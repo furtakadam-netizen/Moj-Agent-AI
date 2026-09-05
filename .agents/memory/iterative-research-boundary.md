@@ -93,6 +93,12 @@ Każdy fallback decyzji modelu, także po błędzie quota/providera, musi ponown
 
 **How to apply:** Nakładaj `validateFinalResearchQuery` i source relevance przed każdym `web.search`/`web.fetch`, niezależnie od źródła decyzji (`model`, `fallback`, replay); rozpoznawanie researchu musi tolerować diakrytykę celu.
 
+Linki odkryte w pobranej stronie są navigation candidates, nie evidence; do kolejnego fetchu przechodzą dopiero po filtrze exact candidate/family, market i subject.
+
+**Why:** Strona kategorii może prowadzić do właściwej karty produktu, ale jej anchory mogą też zawierać konta, inne modele i niezwiązane produkty. Samo odkrycie URL-a nie potwierdza ceny ani dostępności.
+
+**How to apply:** Wyciągaj ograniczoną listę publicznych anchorów w istniejącym fetch providerze, trzymaj je poza `resultText`/coverage, a do source selection dopuszczaj tylko linki zgodne z aktualnym ResearchSubject i marketem; preferuj exact candidate przed kolejnym search.
+
 Stare persisted `final.synthesis` przed gate musi być neutralizowane do `research.continue`, a nie tylko pomijane.
 
 **Why:** Sam status `SKIPPED` pozostawia syntezę widoczną w lifecycle i pozwala UI pokazać `search → synthesis → research`, mimo że evidence jest nadal niepełne.
