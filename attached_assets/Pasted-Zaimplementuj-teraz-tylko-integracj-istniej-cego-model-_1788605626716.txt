@@ -1,0 +1,232 @@
+Zaimplementuj teraz tylko integrację istniejącego model.consultMany z decision loop PRIMARY AGENT.
+
+Nie wykonuj szerokiego audytu ani refaktoru.
+
+CEL
+
+Musi realnie działać:
+
+PRIMARY AGENT decision #1
+→ wybiera model.consultMany
+→ Policy Engine
+→ CapabilityRouter
+→ model.consultMany
+→ Bounded Observation
+→ PRIMARY AGENT decision #2
+
+1. Udostępnij capability PRIMARY AGENT
+
+PRIMARY AGENT musi wiedzieć, że istnieje:
+
+model.consultMany
+
+i móc wybrać ją w swoim normalnym mechanizmie decyzji.
+
+Zastosuj najmniejszą zmianę zgodną z obecną architekturą.
+
+Nie twórz drugiego systemu orkiestracji i nie refaktoruj generateModelDecision, jeśli nie jest to konieczne.
+
+Wykonanie nadal MUSI przechodzić przez istniejące:
+
+Policy Engine
+→ CapabilityRouter
+→ CapabilityRegistry
+
+2. Reguła wyboru
+
+W opisie capability dla PRIMARY AGENT określ, że model.consultMany jest przeznaczone dla:
+
+* istotnej niepewności / logic blindspot;
+* ważnych trade-offów lub decyzji architektonicznych;
+* potrzeby niezależnej krytyki;
+* jawnej prośby użytkownika o konsultację wielu modeli.
+
+Nie używaj jej do prostych ani deterministycznych zadań.
+
+Nie buduj nowego klasyfikatora.
+
+Nie wymagaj teraz >=2 providerów, ponieważ produkcyjnie skonfigurowany jest obecnie tylko OpenAI i najpierw musimy udowodnić działanie całej pętli.
+
+3. Bounded Observation
+
+Pełne odpowiedzi modeli NIE mogą być bez ograniczeń kopiowane do następnego promptu PRIMARY AGENT.
+
+Użyj minimalnego kontraktu:
+
+{
+  capability: "model.consultMany",
+  status: "completed" | "partial" | "failed",
+  providers: [
+    {
+      providerId: string,
+      model?: string,
+      status: "completed" | "failed" | "unavailable",
+      outputPreview?: string,
+      evidenceRef?: string,
+      error?: string,
+      truncated?: boolean
+    }
+  ]
+}
+
+outputPreview:
+
+* max 300 znaków;
+* bez nowego summarizera;
+* zwykłe deterministic truncation;
+* jeśli output przekracza limit, ustaw truncated: true.
+
+Nie generuj sztucznie:
+
+* confidence;
+* consensus;
+* recommendedNext;
+* summary
+
+jeśli wartości te nie pochodzą rzeczywiście z providera.
+
+4. Pełny output
+
+Nie duplikuj pełnego outputu w context PRIMARY AGENT.
+
+Jeżeli istniejący Evidence/backend result pozwala bez nowych subsystemów zachować pełny output i wystawić jego stabilne ID, ustaw:
+
+evidenceRef.
+
+Jeżeli wymagałoby to budowy nowego Evidence API, evidence.read, Artifact Store albo większego refaktoru:
+
+NIE IMPLEMENTUJ TEGO TERAZ.
+
+W takim przypadku pozostaw pełny wynik w istniejącym miejscu przechowywania i użyj tylko bounded preview w decision context.
+
+5. Powrót do PRIMARY AGENT
+
+Bounded Observation musi trafić do istniejącego:
+
+stepResults / completedResults
+
+lub równoważnego obecnego mechanizmu przekazywania rezultatów akcji.
+
+Następne:
+
+generateModelDecision(...)
+
+musi rzeczywiście otrzymać tę observation.
+
+Nie wystarczy zapisanie jej w bazie lub logu.
+
+6. PRIMARY AGENT pozostaje właścicielem decyzji
+
+External model result jest wyłącznie observation.
+
+Nie może sam:
+
+* zmienić GOAL;
+* zmienić PLAN;
+* ustawić FINAL;
+* uruchomić następnej capability;
+* przejąć tasku.
+
+Po konsultacji kontrola zawsze wraca do PRIMARY AGENT.
+
+7. Anti-loop
+
+Dodaj minimalne zabezpieczenie przed bezpośrednim zapętleniem konsultacji.
+
+PRIMARY AGENT nie powinien wykonywać:
+
+model.consultMany
+→ model.consultMany
+→ model.consultMany
+
+bez nowej informacji lub innego postępu tasku.
+
+Jeżeli istniejący plan/step/action state pozwala tanio ograniczyć konsultację do jednego wywołania na dany planStepId, wykorzystaj go.
+
+Nie przebudowuj Policy Engine tylko dla tej reguły.
+
+8. Nie implementuj teraz
+
+* Claude adapter;
+* Gemini adapter;
+* Grok adapter;
+* LiteLLM;
+* OpenInference;
+* OpenTelemetry;
+* LangGraph;
+* CrewAI;
+* AutoGen;
+* synthesis engine;
+* nowego Evidence Store;
+* evidence.read;
+* Memory Router;
+* Capability Acquisition;
+* Capability Health;
+* MCP;
+* A2A;
+* UI;
+* Android;
+* Local Agent.
+
+Te rzeczy są poza zakresem tego etapu.
+
+9. Focused deterministic tests
+
+Wykonaj tylko testy potrzebne do udowodnienia nowej capability:
+
+A. PRIMARY AGENT może wybrać model.consultMany.
+
+B. Wywołanie przechodzi przez Policy Engine i CapabilityRouter.
+
+C. Capability wykonuje się na istniejącym OpenAI providerze lub deterministycznym mocku.
+
+D. Pełny duży output nie trafia bezpośrednio do następnego decision context.
+
+E. outputPreview ma max 300 znaków i truncated: true, gdy trzeba.
+
+F. Bounded Observation trafia do następnego generateModelDecision.
+
+G. PRIMARY AGENT produkuje decision #2 po otrzymaniu observation.
+
+H. partial pozostaje observation i nie staje się automatycznie globalnym failure.
+
+I. Bezpośrednie powtarzanie consultMany w tym samym kroku jest ograniczone, jeśli można to zrobić bez dużej przebudowy.
+
+Typecheck musi przejść.
+
+Nie uruchamiaj pełnego suite, live web ani szerokiego E2E.
+
+KRYTERIUM UKOŃCZENIA
+
+Etap jest ukończony wyłącznie wtedy, gdy test dowodzi:
+
+PRIMARY AGENT decision #1
+→ model.consultMany
+→ Policy/CapabilityRouter
+→ provider result
+→ Bounded Observation
+→ PRIMARY AGENT decision #2
+
+Decision #2 musi faktycznie otrzymać wynik konsultacji.
+
+Endpoint model.consultMany sam w sobie NIE spełnia tego kryterium.
+
+RAPORT
+
+Podaj:
+
+1. zmienione pliki;
+2. zmianę decision contract;
+3. jak PRIMARY AGENT poznaje model.consultMany;
+4. jak capability jest wybierana;
+5. dokładny Bounded Observation contract;
+6. gdzie pozostaje pełny output;
+7. czy istnieje evidenceRef;
+8. jak observation trafia do decision #2;
+9. zabezpieczenie anti-loop;
+10. wyniki focused tests;
+11. dokładny runtime flow.
+
+Na końcu wpisz NEW CAPABILITY: tylko jeśli pełna pętla naprawdę działa:
+
+PRIMARY AGENT potrafi samodzielnie zdecydować o użyciu model.consultMany, wykonać kontrolowaną konsultację, otrzymać bounded observation i wykorzystać ją przy swojej następnej decyzji.
