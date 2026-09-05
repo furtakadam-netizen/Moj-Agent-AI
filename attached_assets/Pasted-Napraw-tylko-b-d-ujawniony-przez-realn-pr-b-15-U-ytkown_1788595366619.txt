@@ -1,0 +1,119 @@
+Napraw tylko błąd ujawniony przez realną próbę 15.
+
+Użytkownik zadał cel:
+
+Samsung Galaxy S26 Ultra 512 GB
+
+Agent zakończył wynikiem dla:
+
+Samsung Galaxy Z Fold8
+
+To jest niedopuszczalna substytucja kandydata.
+
+ZASADA
+
+ResearchSubject/candidate identity musi być fail-closed.
+
+Evidence dla innego modelu produktu NIE może:
+
+* potwierdzić candidate_evidence;
+* potwierdzić ceny zadanego produktu;
+* potwierdzić jego availability;
+* zostać użyte jako final recommendation/result dla konkretnego lookupu.
+
+Jeżeli użytkownik pyta o konkretny produkt:
+
+Galaxy S26 Ultra 512 GB
+
+wynik dla:
+
+Galaxy Z Fold8
+
+ma być traktowany jako candidate mismatch, a nie alternatywny kandydat.
+
+SPRAWDŹ
+
+Ustal dokładnie, na którym etapie Z Fold8 przeszło:
+
+1. discovered-link filtering;
+2. sourceMatchesSubject();
+3. evidence extraction/slot confirmation;
+4. deterministic final fallback;
+5. candidate ranking.
+
+Napraw rzeczywistą przyczynę, nie wszystkie warstwy naraz.
+
+WYMAGANY INVARIANT
+
+Dla konkretnego produktu:
+
+requested candidate identity
+musi zgadzać się z
+evidence candidate identity
+
+przed wykorzystaniem evidence do slotów produktu.
+
+Co najmniej:
+
+* product family;
+* model;
+* jeśli wymagany wariant: storage variant.
+
+Nie wystarczy wspólna marka Samsung ani Galaxy.
+
+FINAL
+
+Jeżeli nie uda się potwierdzić właściwego S26 Ultra:
+
+zwróć:
+
+PARTIAL_RESEARCH_RESULT
+
+z informacją, że nie potwierdzono właściwego produktu.
+
+NIE wybieraj innego Samsunga jako „najlepiej udokumentowanej opcji”.
+
+Alternatywy mogą być rozważane tylko wtedy, gdy cel użytkownika faktycznie prosi o wybór/rekomendację między produktami. Ten lookup tego nie robi.
+
+FOCUSED TEST
+
+ResearchSubject:
+
+Samsung Galaxy S26 Ultra 512 GB
+
+Źródła:
+
+A. Samsung Galaxy S26 Ultra buy page
+B. Samsung Galaxy Z Fold8 buy page
+
+B ma:
+
+* cenę;
+* 512 GB;
+* RAM;
+* availability.
+
+A ma słabsze/niepełne evidence.
+
+Oczekiwane:
+
+* B NIE potwierdza żadnego slotu dotyczącego S26 Ultra;
+* B NIE może zostać final result;
+* A pozostaje właściwym candidate source;
+* jeśli A nie wystarcza → PARTIAL;
+* nigdy Z Fold8 jako wynik końcowy.
+
+Nie uruchamiaj live web, pełnego suite ani próby 16.
+
+Nie zmieniaj Search → Fetch ani link discovery poza minimalną poprawką konieczną do candidate binding.
+
+Podaj krótko:
+
+1. gdzie dokładnie nastąpiła zamiana S26 Ultra → Z Fold8;
+2. przyczynę;
+3. zmianę;
+4. wynik focused testu;
+5. zmienione pliki;
+6. czy możemy wykonać próbę 16.
+
+Po raporcie STOP.
