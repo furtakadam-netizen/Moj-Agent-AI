@@ -27,10 +27,17 @@ export type MultiModelConsultRequest = {
 export const MultiModelConsultRequestSchema = z.object({
   task: z.string().trim().min(1),
   context: z.unknown().optional(),
-  constraints: z.array(z.string()).optional(),
-  responseContract: z.string().optional(),
+  constraints: z.array(z.string().trim().min(1)).optional(),
+  responseContract: z.string().trim().min(1).optional(),
   evidence: z.unknown().optional(),
-  providers: z.array(z.string().trim().min(1)).optional(),
+  providers: z
+    .array(z.string().trim().min(1))
+    .min(1)
+    .refine(
+      (providerIds) => new Set(providerIds).size === providerIds.length,
+      "providers must not contain duplicates",
+    )
+    .optional(),
   budget: z.object({
     timeoutMs: z.number().int().positive().optional(),
     maxTokens: z.number().int().positive().optional(),
@@ -128,19 +135,26 @@ export class MultiModelGateway {
   async consult(
     request: MultiModelConsultRequest,
   ): Promise<MultiModelConsultResult> {
+    const parsedRequest = MultiModelConsultRequestSchema.safeParse(request);
+    if (!parsedRequest.success) {
+      throw new Error("Invalid multi-model consultation request");
+    }
+    const validatedRequest = parsedRequest.data;
     const requestedProviderIds = uniqueProviderIds(
-      request.providers?.length
-        ? request.providers
+      validatedRequest.providers?.length
+        ? validatedRequest.providers
         : this.providers.list().map((registration) => registration.providerId),
     );
-    const maxProviders = request.budget?.maxProviders;
+    const maxProviders = validatedRequest.budget?.maxProviders;
     const providerIds =
       typeof maxProviders === "number"
         ? requestedProviderIds.slice(0, Math.max(0, Math.floor(maxProviders)))
         : requestedProviderIds;
 
     const results = await Promise.all(
-      providerIds.map((providerId) => this.consultProvider(providerId, request)),
+      providerIds.map((providerId) =>
+        this.consultProvider(providerId, validatedRequest),
+      ),
     );
     const completedCount = results.filter(
       (result) => result.status === "completed",

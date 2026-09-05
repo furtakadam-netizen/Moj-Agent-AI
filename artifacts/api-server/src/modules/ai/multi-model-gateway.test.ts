@@ -148,3 +148,25 @@ test("MultiModelGateway does not pass one provider response to another", async (
     false,
   );
 });
+
+test("MultiModelGateway validates the request before starting fan-out", async () => {
+  let calls = 0;
+  const providers = new ModelProviderRegistry();
+  providers.register(
+    registration("first", {
+      async consult() {
+        calls += 1;
+        return { status: "completed", output: "must not run" };
+      },
+    }),
+  );
+
+  await assert.rejects(
+    new MultiModelGateway(providers).consult({
+      task: "   ",
+      providers: ["first", "first"],
+    }),
+    /Invalid multi-model consultation request/,
+  );
+  assert.equal(calls, 0);
+});

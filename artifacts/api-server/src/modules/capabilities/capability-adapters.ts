@@ -12,6 +12,7 @@ import {
 import {
   createDefaultModelProviderRegistry,
   MultiModelGateway,
+  MultiModelConsultRequestSchema,
   type MultiModelConsultRequest,
   type MultiModelConsultResult,
 } from "../ai/multi-model-gateway";
@@ -250,9 +251,13 @@ export const modelConsultManyCapability: CapabilityDefinition<
     return true;
   },
   async execute(input) {
+    const parsedRequest = MultiModelConsultRequestSchema.safeParse(input?.request);
+    if (!parsedRequest.success) {
+      throw new Error("Invalid input for model.consultMany");
+    }
     return {
       status: "completed",
-      output: await multiModelGatewayForRuntime.consult(input.request),
+      output: await multiModelGatewayForRuntime.consult(parsedRequest.data),
     };
   },
 };

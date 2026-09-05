@@ -983,7 +983,7 @@ export async function runTaskPlan(
             plan.id,
             Math.max(0, ...steps.map((step) => step.sequence)) + 1,
             modelDecision.capability,
-            modelDecision.input,
+            parsedInput.data as Record<string, unknown>,
             [...completedSequences],
           );
         } else {

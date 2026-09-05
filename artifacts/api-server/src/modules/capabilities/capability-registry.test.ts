@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { z } from "zod";
 import { ModelGateway } from "../ai/model-gateway";
+import {
+  ModelProviderRegistry,
+  MultiModelGateway,
+} from "../ai/multi-model-gateway";
 import { evaluateActionPolicy } from "../policy/policy-engine";
 import {
   createDefaultCapabilityRegistry,
@@ -9,6 +13,8 @@ import {
   LOCAL_CAPABILITY_PROVIDER,
   localCapabilityDefinitions,
   modelConsultCapability,
+  modelConsultManyCapability,
+  setMultiModelGatewayForTests,
   webFetchCapability,
   webSearchCapability,
 } from "./capability-adapters";
@@ -496,6 +502,37 @@ test("model.consult routes through ModelGateway and returns a validated result",
     output: { answer: "validated" },
   });
   assert.equal(receivedTools, undefined);
+});
+
+test("model.consultMany validates input before routing to the provider fan-out", async () => {
+  const registry = new CapabilityRegistry();
+  registry.register(
+    modelConsultManyCapability as CapabilityDefinition<unknown, unknown>,
+  );
+
+  const policy = evaluateActionPolicy("model.consultMany");
+  if (policy.decision !== "allow") {
+    throw new Error("model.consultMany policy must allow");
+  }
+
+  setMultiModelGatewayForTests(
+    new MultiModelGateway(new ModelProviderRegistry()),
+  );
+  try {
+    await assert.rejects(
+      new CapabilityRouter(registry).execute(
+        "model.consultMany",
+        { request: { task: "valid", providers: [] } },
+        {
+          ...context(),
+          policyGrant: policy.grant,
+        },
+      ),
+      /Invalid input for model\.consultMany/,
+    );
+  } finally {
+    setMultiModelGatewayForTests(undefined);
+  }
 });
 
 test("human.action adapter preserves Human Gateway continuation", async () => {
