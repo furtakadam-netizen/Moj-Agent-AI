@@ -30,6 +30,23 @@ export interface CapabilityActionGateway {
     tool: RegisteredTool<unknown, unknown>;
     toolInput: unknown;
   }): Promise<PersistentRunResult<unknown>>;
+  executeLocalAction?(input: {
+    policyGrant: PolicyGrant;
+    planId: string;
+    stepId: string;
+    deviceId: string;
+    capability: string;
+    actionInput: unknown;
+    idempotencyKey: string;
+  }): Promise<{
+    action: {
+      actionId: string;
+      deviceId: string;
+      capability: string;
+      status: string;
+    };
+    replayed: boolean;
+  }>;
   executeHumanAction(input: {
     policyGrant: PolicyGrant;
     idempotencyKey: string;
@@ -71,7 +88,15 @@ export type CapabilityName =
   | "web.search"
   | "web.fetch"
   | "human.action"
-  | "model.consult";
+  | "model.consult"
+  | "local.echo"
+  | "local.system_info"
+  | "local.files.list"
+  | "local.files.read"
+  | "local.files.write"
+  | "local.clipboard.read"
+  | "local.clipboard.write"
+  | "local.notification";
 
 export type HumanActionCapabilityInput = {
   instruction: string;

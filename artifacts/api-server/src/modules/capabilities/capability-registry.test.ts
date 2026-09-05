@@ -6,6 +6,8 @@ import { evaluateActionPolicy } from "../policy/policy-engine";
 import {
   createDefaultCapabilityRegistry,
   humanActionCapability,
+  LOCAL_CAPABILITY_PROVIDER,
+  localCapabilityDefinitions,
   modelConsultCapability,
   webFetchCapability,
   webSearchCapability,
@@ -40,6 +42,9 @@ const context = (): CapabilityContext => {
           result: { delegatedTool: input.tool.name, input: input.toolInput },
           replayed: false,
         };
+      },
+      async executeLocalAction() {
+        throw new Error("not executed in registry discovery test");
       },
       async executeHumanAction() {
         throw new Error("not executed in registry discovery test");
@@ -132,6 +137,133 @@ test("foundation adapters preserve the existing tool names and risk boundaries",
   assert.equal(webFetchCapability.risk, "low");
   assert.equal(humanActionCapability.risk, "high");
   assert.equal(modelConsultCapability.risk, "medium");
+  assert.deepEqual(
+    localCapabilityDefinitions.map((capability) => capability.name),
+    [
+      "local.echo",
+      "local.system_info",
+      "local.files.list",
+      "local.files.read",
+      "local.files.write",
+      "local.clipboard.read",
+      "local.clipboard.write",
+      "local.notification",
+    ],
+  );
+});
+
+test("local capability adapters delegate only through the Local Action Gateway", async () => {
+  const calls: Array<Record<string, unknown>> = [];
+  const policy = evaluateActionPolicy("local.echo");
+  if (policy.decision !== "allow") throw new Error("local.echo policy must allow");
+  const localContext: CapabilityContext = {
+    ...context(),
+    policyGrant: policy.grant,
+    actionGateway: {
+      ...context().actionGateway,
+      async executeLocalAction(input) {
+        calls.push(input);
+        return {
+          action: {
+            actionId: "local-action-test",
+            deviceId: input.deviceId,
+            capability: input.capability,
+            status: "QUEUED",
+          },
+          replayed: false,
+        };
+      },
+    },
+  };
+  const echo = localCapabilityDefinitions.find(
+    (capability) => capability.name === "local.echo",
+  );
+  assert.ok(echo);
+  const result = await new CapabilityRouter(
+    (() => {
+      const registry = new CapabilityRegistry();
+      registry.register(echo);
+      return registry;
+    })(),
+  ).execute(
+    { capability: "local.echo", providerId: "local-action-gateway" },
+    { deviceId: "device-test", value: "hello" },
+    localContext,
+  );
+  assert.deepEqual(result, {
+    status: "completed",
+    output: {
+      kind: "local_action_queued",
+      actionId: "local-action-test",
+      deviceId: "device-test",
+      capability: "local.echo",
+      status: "QUEUED",
+    },
+    evidence: {
+      actionId: "local-action-test",
+      replayed: false,
+      providerId: "local-action-gateway",
+    },
+  });
+  assert.deepEqual(calls, [
+    {
+      policyGrant: policy.grant,
+      idempotencyKey: "capability-test",
+      planId: "plan-test",
+      stepId: "step-test",
+      deviceId: "device-test",
+      capability: "local.echo",
+      actionInput: { value: "hello" },
+    },
+  ]);
+});
+
+test("local routing fails closed without a gateway or device", async () => {
+  const echo = localCapabilityDefinitions.find(
+    (capability) => capability.name === "local.echo",
+  );
+  assert.ok(echo);
+  const registry = new CapabilityRegistry();
+  registry.register(echo);
+  const router = new CapabilityRouter(registry);
+  const noLocalGateway: CapabilityContext = {
+    ...context(),
+    actionGateway: {
+      ...context().actionGateway,
+      executeLocalAction: undefined,
+    },
+  };
+  await assert.rejects(
+    router.resolve(
+      { capability: "local.echo", providerId: LOCAL_CAPABILITY_PROVIDER },
+      noLocalGateway,
+    ),
+    CapabilityUnavailableError,
+  );
+
+  const policy = evaluateActionPolicy("local.echo");
+  if (policy.decision !== "allow") throw new Error("local.echo policy must allow");
+  let called = false;
+  const withGateway: CapabilityContext = {
+    ...context(),
+    policyGrant: policy.grant,
+    actionGateway: {
+      ...context().actionGateway,
+      async executeLocalAction() {
+        called = true;
+        throw new Error("must not execute for a missing device");
+      },
+    },
+  };
+  await assert.rejects(
+    router.execute(
+      { capability: "local.echo", providerId: LOCAL_CAPABILITY_PROVIDER },
+      { deviceId: "", value: "blocked" },
+      withGateway,
+    ),
+    /missing deviceId/,
+  );
+  assert.equal(called, false);
 });
 
 test("CapabilityRouter selects the first available provider by deterministic priority", async () => {

@@ -14,4 +14,5 @@
 - [Jakość zapytań Bing RSS](bing-rss-query-quality.md) — długi prompt i brak rynku destabilizują wyniki; wysyłaj krótkie query z jawnym market/language.
 - [Iteracyjny research celu](iterative-research-boundary.md) — research ocenia pokrycie żądanych kategorii, zbiera różne źródła i kończy po małym limicie z częściowym wynikiem.
 - [Foundation capabilities](capability-foundation.md) — Capability Registry jest kompatybilną warstwą nad Tool Registry i Action Gateway, bez zmiany bieżącej pętli runtime.
+- [Routing lokalnych capabilities](local-capability-routing.md) — lokalne capabilities wybierają jawny provider i zawsze delegują do Local Action Gateway.
 - [Ograniczony research i rynek](research-source-and-market-scope.md) — jawny EXACT_URL blokuje search/link discovery, a sloty rynku pochodzą tylko z aktualnego celu.

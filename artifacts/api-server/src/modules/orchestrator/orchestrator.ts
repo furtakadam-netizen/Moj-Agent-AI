@@ -65,6 +65,7 @@ import {
 import { WebAccessError } from "../web/provider";
 import {
   createDefaultCapabilityRegistry,
+  LOCAL_CAPABILITY_PROVIDER,
 } from "../capabilities/capability-adapters";
 import { CapabilityRouter } from "../capabilities/capability-router";
 import type { ExecutionResult } from "../capabilities/execution-contracts";
@@ -75,6 +76,7 @@ const capabilityRouter = new CapabilityRouter(createDefaultCapabilityRegistry())
 const capabilityActionGateway = {
   executeRegisteredToolAction,
   executeHumanAction,
+  executeLocalAction,
 };
 
 async function executeRoutedWebTool(input: {
@@ -117,6 +119,55 @@ async function executeRoutedWebTool(input: {
   };
 }
 
+async function executeRoutedLocalCapability(input: {
+  policyGrant: PolicyGrant;
+  idempotencyKey: string;
+  planId: string;
+  stepId: string;
+  capability: string;
+  toolInput: unknown;
+}) {
+  const routed = (await capabilityRouter.execute(
+    {
+      capability: input.capability,
+      providerId: LOCAL_CAPABILITY_PROVIDER,
+    },
+    input.toolInput,
+    {
+      idempotencyKey: input.idempotencyKey,
+      planId: input.planId,
+      stepId: input.stepId,
+      policyGrant: input.policyGrant,
+      actionGateway: capabilityActionGateway,
+    },
+  )) as CapabilityResult<unknown>;
+  if (routed.status !== "completed") {
+    throw new TaskStateConflictError(
+      `Local capability did not complete: ${input.capability}`,
+    );
+  }
+  const evidence =
+    routed.evidence && typeof routed.evidence === "object"
+      ? (routed.evidence as Record<string, unknown>)
+      : {};
+  if (typeof evidence.actionId !== "string") {
+    throw new TaskStateConflictError(
+      `Local capability returned no action id: ${input.capability}`,
+    );
+  }
+  const output = asObject(routed.output);
+  if (typeof output?.status !== "string") {
+    throw new TaskStateConflictError(
+      `Local capability returned no queue status: ${input.capability}`,
+    );
+  }
+  return {
+    result: routed.output,
+    actionId: evidence.actionId,
+    replayed: evidence.replayed === true,
+    status: output.status,
+  };
+}
 export class TaskNotFoundError extends Error {
   constructor() {
     super("Agent task not found");
@@ -932,7 +983,6 @@ export async function runTaskPlan(
             throw new TaskStateConflictError("Local action is missing deviceId");
           }
           const deviceId = localInput.deviceId;
-          const { deviceId: _deviceId, ...actionInput } = localInput;
           const localPolicy = evaluateActionPolicy(tool.policyAction);
           if (localPolicy.decision === "deny") throw new PolicyBypassError();
           if (localPolicy.decision === "approval") {
@@ -981,26 +1031,19 @@ export async function runTaskPlan(
               ? localPolicy.grant
               : grantActionAfterHumanApproval(tool.policyAction, "APPROVE");
           if (!approvedGrant) throw new PolicyBypassError();
-          const queued = await executeLocalAction({
+          const queued = await executeRoutedLocalCapability({
             policyGrant: approvedGrant,
             idempotencyKey: `plan:${plan.id}:step:${next.id}`,
             planId: plan.id,
             stepId: next.id,
-            deviceId,
             capability: tool.name,
-            actionInput,
+            toolInput: parsedInput.data,
           });
           await updateStep(next.id, {
             stepType: PLAN_STEP_TYPE.LOCAL_ACTION,
             status: PLAN_STEP_STATUS.WAITING_LOCAL,
             input: { kind: "literal", value: parsedInput.data },
-            result: {
-              kind: "local_action_queued",
-              actionId: queued.action.actionId,
-              deviceId,
-              capability: tool.name,
-              status: queued.action.status,
-            },
+            result: asObject(queued.result) ?? queued.result,
             error: null,
             startedAt: next.startedAt ?? new Date(),
           });
@@ -1008,10 +1051,10 @@ export async function runTaskPlan(
             status: PLAN_STATUS.WAITING_LOCAL,
             failureInfo: {
               kind: "LOCAL_ACTION",
-              actionId: queued.action.actionId,
+              actionId: queued.actionId,
               deviceId,
               capability: tool.name,
-              status: queued.action.status,
+              status: queued.status,
             },
           });
           return getTaskSnapshot(plan.id);
@@ -1566,9 +1609,15 @@ export async function decideTask(input: {
   ) {
     const tool = getRegisteredTool(waitingStep.toolName);
     const storedInput = asObject(waitingStep.input)?.value;
-    const parsedInput = tool?.inputSchema.safeParse(storedInput);
-    const localInput = parsedInput?.success ? asObject(parsedInput.data) : null;
-    if (!tool || !localInput || typeof localInput.deviceId !== "string") {
+    if (!tool) {
+      throw new TaskStateConflictError("Approved local action input is invalid");
+    }
+    const parsedInput = tool.inputSchema.safeParse(storedInput);
+    if (!parsedInput.success) {
+      throw new TaskStateConflictError("Approved local action input is invalid");
+    }
+    const localInput = asObject(parsedInput.data);
+    if (!localInput || typeof localInput.deviceId !== "string") {
       throw new TaskStateConflictError("Approved local action input is invalid");
     }
     const policyGrant = grantActionAfterHumanApproval(
@@ -1577,26 +1626,18 @@ export async function decideTask(input: {
     );
     if (!policyGrant) throw new PolicyBypassError();
     const deviceId = localInput.deviceId;
-    const { deviceId: _deviceId, ...actionInput } = localInput;
-    const queued = await executeLocalAction({
+    const queued = await executeRoutedLocalCapability({
       policyGrant,
       idempotencyKey: `plan:${plan.id}:step:${waitingStep.id}`,
       planId: plan.id,
       stepId: waitingStep.id,
-      deviceId,
       capability: tool.name,
-      actionInput,
+      toolInput: parsedInput.data,
     });
     await updateStep(waitingStep.id, {
       stepType: PLAN_STEP_TYPE.LOCAL_ACTION,
       status: PLAN_STEP_STATUS.WAITING_LOCAL,
-      result: {
-        kind: "local_action_queued",
-        actionId: queued.action.actionId,
-        deviceId,
-        capability: tool.name,
-        status: queued.action.status,
-      },
+      result: asObject(queued.result) ?? queued.result,
       error: null,
       actionId: null,
       startedAt: waitingStep.startedAt ?? new Date(),
@@ -1605,10 +1646,10 @@ export async function decideTask(input: {
       status: PLAN_STATUS.WAITING_LOCAL,
       failureInfo: {
         kind: "LOCAL_ACTION",
-        actionId: queued.action.actionId,
+        actionId: queued.actionId,
         deviceId,
         capability: tool.name,
-        status: queued.action.status,
+        status: queued.status,
       },
     });
     return getTaskSnapshot(plan.id);

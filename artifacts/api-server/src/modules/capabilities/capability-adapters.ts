@@ -16,8 +16,13 @@ import type {
   CapabilityResult,
   HumanActionCapabilityInput,
 } from "./capability-types";
+import {
+  LOCAL_CAPABILITIES,
+  type LocalCapability,
+} from "../local/capabilities";
 
 type ToolCapabilityOutput = CapabilityResult<unknown>;
+export const LOCAL_CAPABILITY_PROVIDER = "local-action-gateway";
 
 const registeredToolCapability = (
   toolName: "web.search" | "web.fetch",
@@ -100,6 +105,82 @@ export const humanActionCapability: CapabilityDefinition<
   },
 };
 
+type LocalCapabilityInput = {
+  deviceId: string;
+  [key: string]: unknown;
+};
+
+type LocalCapabilityOutput = {
+  kind: "local_action_queued";
+  actionId: string;
+  deviceId: string;
+  capability: string;
+  status: string;
+};
+
+const localCapability = (
+  capability: LocalCapability,
+  description: string,
+  risk: CapabilityDefinition<unknown, unknown>["risk"],
+): CapabilityDefinition<LocalCapabilityInput, CapabilityResult<LocalCapabilityOutput>> => ({
+  name: capability,
+  providerId: LOCAL_CAPABILITY_PROVIDER,
+  description,
+  risk,
+  async isUsable(context) {
+    return typeof context.actionGateway.executeLocalAction === "function";
+  },
+  async execute(input, context) {
+    if (
+      !input ||
+      typeof input.deviceId !== "string" ||
+      input.deviceId.trim().length === 0
+    ) {
+      throw new Error(`Local capability is missing deviceId: ${capability}`);
+    }
+    const { deviceId, ...actionInput } = input;
+    const executeLocalAction = context.actionGateway.executeLocalAction;
+    if (!executeLocalAction) {
+      throw new Error("Local Action Gateway is unavailable");
+    }
+    const queued = await executeLocalAction({
+      policyGrant: context.policyGrant,
+      idempotencyKey: context.idempotencyKey,
+      planId: context.planId,
+      stepId: context.stepId,
+      deviceId,
+      capability,
+      actionInput,
+    });
+    return {
+      status: "completed",
+      output: {
+        kind: "local_action_queued",
+        actionId: queued.action.actionId,
+        deviceId,
+        capability,
+        status: queued.action.status,
+      },
+      evidence: {
+        actionId: queued.action.actionId,
+        replayed: queued.replayed,
+        providerId: LOCAL_CAPABILITY_PROVIDER,
+      },
+    };
+  },
+});
+
+export const localCapabilityDefinitions: CapabilityDefinition<unknown, unknown>[] =
+  LOCAL_CAPABILITIES.map((capability) =>
+    localCapability(
+      capability,
+      `Wykonuje zarejestrowaną capability ${capability} przez lokalny agent.`,
+      capability.endsWith(".write") || capability === "local.notification"
+        ? "high"
+        : "medium",
+    ) as CapabilityDefinition<unknown, unknown>,
+  );
+
 type ModelConsultCapabilityInput = {
   request: ModelGatewayRequest<unknown>;
 };
@@ -143,6 +224,9 @@ export const createDefaultCapabilityRegistry = () => {
   registry.register(
     humanActionCapability as CapabilityDefinition<unknown, unknown>,
   );
+  for (const capability of localCapabilityDefinitions) {
+    registry.register(capability);
+  }
   registry.register(
     modelConsultCapability as CapabilityDefinition<unknown, unknown>,
   );
