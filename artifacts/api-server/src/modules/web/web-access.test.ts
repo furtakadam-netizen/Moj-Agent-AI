@@ -11,6 +11,7 @@ import {
 import { createPlanDraft } from "../orchestrator/planner";
 import {
   evaluateResearchState,
+  generateTaskSynthesis,
   nextAutonomousResearchFetchUrl,
   setModelDecisionProviderForTests,
 } from "../ai/provider";
@@ -870,6 +871,91 @@ test("product evidence stays bound to the requested model and storage variant", 
   );
   assert.notEqual(
     state.slots.find((slot) => slot.id === "availability:netherlands")?.status,
+    "CONFIRMED",
+  );
+});
+
+test("price evidence selects the sale price and keeps availability independent", async () => {
+  const request =
+    "Sprawdź cenę i dostępność Samsung Galaxy S26 Ultra 512 GB w Holandii.";
+  const url =
+    "https://www.samsung.com/nl/smartphones/galaxy-s26-ultra/buy/";
+  const makeContext = (text: string): ModelDecisionContext => ({
+    originalRequest: request,
+    plan: [],
+    memory,
+    stepResults: [
+      {
+        sequence: 1,
+        toolName: "web.fetch",
+        input: { url },
+        result: {
+          url,
+          title: "Samsung Galaxy S26 Ultra 512 GB kopen",
+          text,
+        },
+      },
+    ],
+  });
+
+  const completeState = evaluateResearchState(
+    makeContext(
+      "Samsung Galaxy S26 Ultra 512 GB. €400 korting. €1.599 verkoopprijs. " +
+        "Direct beschikbaar — nu kopen.",
+    ),
+  );
+  assert.equal(
+    completeState.slots.find((slot) => slot.id === "pricing:netherlands")?.status,
+    "CONFIRMED",
+  );
+  assert.equal(
+    completeState.slots.find((slot) => slot.id === "availability:netherlands")
+      ?.status,
+    "CONFIRMED",
+  );
+
+  const originalIntegrationKey = process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+  const originalApiKey = process.env.OPENAI_API_KEY;
+  delete process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  try {
+    const synthesis = await generateTaskSynthesis({
+      ...makeContext(
+        "Samsung Galaxy S26 Ultra 512 GB. €400 korting. €1.599 verkoopprijs. " +
+          "Direct beschikbaar — nu kopen.",
+      ),
+      originalRequest:
+        "Znajdź model Samsung Galaxy S26 Ultra 512 GB, jego cenę i dostępność w Holandii.",
+    });
+    assert.match(synthesis.reply, /€1\.599/);
+    assert.doesNotMatch(synthesis.reply, /€400/);
+  } finally {
+    if (originalIntegrationKey === undefined) {
+      delete process.env.AI_INTEGRATIONS_OPENAI_API_KEY;
+    } else {
+      process.env.AI_INTEGRATIONS_OPENAI_API_KEY = originalIntegrationKey;
+    }
+    if (originalApiKey === undefined) {
+      delete process.env.OPENAI_API_KEY;
+    } else {
+      process.env.OPENAI_API_KEY = originalApiKey;
+    }
+  }
+
+  const ambiguousState = evaluateResearchState(
+    makeContext(
+      "Samsung Galaxy S26 Ultra 512 GB. €400 korting. " +
+        "Direct beschikbaar — nu kopen.",
+    ),
+  );
+  assert.notEqual(
+    ambiguousState.slots.find((slot) => slot.id === "pricing:netherlands")
+      ?.status,
+    "CONFIRMED",
+  );
+  assert.equal(
+    ambiguousState.slots.find((slot) => slot.id === "availability:netherlands")
+      ?.status,
     "CONFIRMED",
   );
 });

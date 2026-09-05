@@ -105,6 +105,12 @@ Przy konkretnym lookupie kandydat z celu użytkownika jest stabilny; późniejsz
 
 **How to apply:** Zachowuj requested model jako candidate, wiąż każdy produktowy fetch z modelem i wymaganym storage variant przed potwierdzeniem slotów, a przy braku zgodności zwracaj partial zamiast rekomendować obcy produkt.
 
+Kwota walutowa jest ceną dopiero po lokalnym potwierdzeniu kontekstu sprzedaży; rabat, trade-in, cashback, oszczędność i rata nie potwierdzają price, nawet gdy występują przy właściwym produkcie.
+
+**Why:** Strony zakupowe pokazują wiele kwot obok tego samego wariantu; wybór pierwszej kwoty prowadził do fałszywego potwierdzenia ceny, mimo że właściwa cena sprzedaży była dostępna dalej.
+
+**How to apply:** Przed `price = CONFIRMED` wymagaj kwoty powiązanej z terminem sprzedaży/zakupu i odrzuć kwoty z kontekstem promocyjnym; availability oceniaj osobno na podstawie sygnału zakupu lub stanu magazynowego.
+
 Stare persisted `final.synthesis` przed gate musi być neutralizowane do `research.continue`, a nie tylko pomijane.
 
 **Why:** Sam status `SKIPPED` pozostawia syntezę widoczną w lifecycle i pozwala UI pokazać `search → synthesis → research`, mimo że evidence jest nadal niepełne.

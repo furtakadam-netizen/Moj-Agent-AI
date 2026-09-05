@@ -372,8 +372,14 @@ const GENERIC_SUBJECT_TERMS = new Set([
 
 const PRICE_EVIDENCE_PATTERN =
   /\b(cen\w*|koszt\w*|price\w*|pricing|cost|promoc\w*|eur|euro|pln|usd|zł|zl)\b|(?:€|\$|£)\s?\d|\d[\d\s.,]{0,12}\s?(?:€|\$|£|eur|euro|pln|usd|zł|zl)\b/i;
+const PRICE_AMOUNT_PATTERN =
+  /(?:€|\$|£)\s?\d[\d\s.,]*|\d[\d\s.,]{0,12}\s?(?:€|\$|£|eur|euro|pln|usd|zł|zl)\b/gi;
+const PURCHASE_PRICE_CONTEXT_PATTERN =
+  /\b(verkoopprijs|koopprijs|productprijs|adviesprijs|purchase price|selling price|sale price|retail price|price|prijs|cena|koszt)\b/i;
+const NON_PURCHASE_PRICE_CONTEXT_PATTERN =
+  /\b(korting|discount|trade[-\s]?in|inruil|cashback|besparing|voordeel|saving|savings|termijn|installment|monthly|per maand|promot\w*)\b/i;
 const AVAILABILITY_EVIDENCE_PATTERN =
-  /\b(dostęp\w*|availability|available|ofert\w*|offer\w*|plan\w*|in stock|stock|na stanie|wysył\w*|delivery|kup\w*|order\w*)\b/i;
+  /\b(dostęp\w*|availability|available|beschikbaar|ofert\w*|offer\w*|plan\w*|in stock|stock|na stanie|op voorraad|voorraad|wysył\w*|delivery|kup\w*|kopen|koop|bestel\w*|order\w*)\b/i;
 const SELECTION_REQUEST_PATTERN =
   /\b(poleć\w*|rekomend\w*|wybierz\w*|najlepsz\w*|najmocniejsz\w*|model\w*|ranking|rankingu|choice|recommend\w*|best|top)\b/i;
 const PRODUCT_MODEL_PATTERN =
@@ -385,6 +391,25 @@ const PRODUCT_FAMILY_TERM_PATTERN =
   /\b(?:galaxy|iphone|pixel|smartphone|smartphones|smartfon|smartfony|phone|phones|telefon|telefony|laptop|laptopy|tablet|tablety)\b/i;
 const CONCRETE_SPECIFICATION_EVIDENCE_PATTERN =
   /\b(?:ram|memory|pamięc\w*|storage|opslag)\b[\s:,-]{0,32}\d+(?:[.,]\d+)?\s?(?:gb|tb)\b|\b(?:512\s*gb|1\s*tb)\b|\b(?:procesor\w*|processor|cpu|chip)\b[\s:,-]{0,48}(?:snapdragon|exynos|tensor|apple\s+a\d+|mediatek|dimensity|kirin)\b|\b(?:display|screen|wyświetl\w*|camera|kamer\w*|battery|bater\w*)\b[\s:,-]{0,48}\d+(?:[.,]\d+)?\s?(?:inch|cal|mp|mah|hz)\b/i;
+
+const extractPurchasePrice = (text: string): string | undefined => {
+  for (const match of text.matchAll(PRICE_AMOUNT_PATTERN)) {
+    const amount = match[0]?.trim();
+    const index = match.index ?? -1;
+    if (!amount || index < 0) continue;
+    const before = text.slice(Math.max(0, index - 48), index);
+    const after = text.slice(index + amount.length, index + amount.length + 48);
+    const sentenceBefore = before.split(/[.!?;\n]/).at(-1) ?? before;
+    const sentenceAfter = after.split(/[.!?;\n]/)[0] ?? after;
+    const localContext = `${sentenceBefore} ${sentenceAfter}`;
+    if (NON_PURCHASE_PRICE_CONTEXT_PATTERN.test(localContext)) continue;
+    if (PURCHASE_PRICE_CONTEXT_PATTERN.test(localContext)) return amount;
+  }
+  return undefined;
+};
+
+const hasPurchasePriceEvidence = (text: string): boolean =>
+  Boolean(extractPurchasePrice(text));
 
 const MARKET_DEFINITIONS: MarketDefinition[] = [
   {
@@ -794,7 +819,7 @@ const hasSelectableCandidateEvidence = (
     usefulFetchedResult(step) &&
     isConcreteProductPage(step) &&
     sourceMatchesResearchSubject(resultText(step.result), researchSubject(context)) &&
-    PRICE_EVIDENCE_PATTERN.test(text) &&
+    hasPurchasePriceEvidence(text) &&
     CONCRETE_SPECIFICATION_EVIDENCE_PATTERN.test(text)
   );
 };
@@ -836,7 +861,9 @@ const buildResearchState = (
         : relevantFetches.some(
             (step) =>
               usefulFetchedResult(step) &&
-              slot.evidencePattern.test(fetchedText(step.result)) &&
+              ((slot.id === "pricing" || slot.id.startsWith("pricing:"))
+                ? hasPurchasePriceEvidence(fetchedText(step.result))
+                : slot.evidencePattern.test(fetchedText(step.result))) &&
               (!slot.market ||
                 slot.market.evidencePattern.test(
                   evidenceTextForStep(step, context.stepResults, slot.market),
@@ -2062,9 +2089,7 @@ const synthesisResearchState = (
     : undefined;
 
 const extractedPrice = (text: string): string | undefined =>
-  text.match(
-    /(?:€|\$|£)\s?\d[\d\s.,]*|\d[\d\s.,]{0,12}\s?(?:€|\$|£|eur|euro|pln|usd|zł|zl)\b/i,
-  )?.[0]?.trim();
+  extractPurchasePrice(text);
 
 const deterministicWebDerivedOutput = (
   context: TaskSynthesisContext,
