@@ -1,0 +1,191 @@
+Napraw tylko dwa problemy ujawnione przez ostatni realny test.
+
+Nie zmieniaj Capability Registry ani pozostałej architektury.
+
+PROBLEM 1 — zadanie single-source uruchomiło pełny research
+
+Polecenie jawnie mówiło:
+
+* otwórz bezpośrednio podany URL;
+* nie używaj web.search;
+* nie szukaj innych źródeł.
+
+Mimo tego system wykonał wiele web.search, użył innych źródeł i zakończył przez stagnation.
+
+Znajdź dokładną przyczynę.
+
+Dodaj minimalną obsługę przypadku, gdy użytkownik jawnie ogranicza research do konkretnego źródła.
+
+Potrzebny kontrakt:
+
+SOURCE_CONSTRAINT = EXACT_URL
+
+Jeśli użytkownik poda konkretny URL i jawnie zabroni innych źródeł/search:
+
+1. dozwolony jest tylko web.fetch(EXACT_URL);
+2. web.search jest niedozwolony;
+3. link discovery nie może wychodzić poza to źródło;
+4. brak evidence kończy się truthful PARTIAL;
+5. system nie próbuje odzyskać braków przez inne źródła;
+6. nie używaj stagnation jako powodu do szukania gdzie indziej.
+
+Nie twórz ogólnego nowego frameworka constraints.
+Dodaj tylko minimalny invariant dla tego realnego przypadku.
+
+⸻
+
+PROBLEM 2 — availability semantics
+
+Ostatni fetch strony Samsung zawierał jednocześnie m.in.:
+
+512 GB｜12 GB RAM
+
+Kopen
+
+Purchase Option
+
+ale także:
+
+Combinatie niet beschikbaar
+
+Nie wolno potwierdzać dostępności konkretnego wariantu tylko dlatego, że:
+
+* wariant istnieje na stronie;
+* istnieje ogólny przycisk Kopen;
+* strona jest stroną zakupową.
+
+availability = CONFIRMED wymaga semantycznego powiązania sygnału dostępności z właściwym kandydatem i wariantem.
+
+Dla:
+
+Samsung Galaxy S26 Ultra 512 GB
+
+negatywny lub niejednoznaczny sygnał typu:
+
+Combinatie niet beschikbaar
+niet beschikbaar
+out of stock
+unavailable
+
+musi uniemożliwić CONFIRMED, jeżeli nie da się wykazać, że dotyczy innej kombinacji.
+
+W przypadku konfliktu:
+
+PARTIAL
+
+zamiast zgadywania.
+
+Nie traktuj samego Kopen, Purchase Option ani obecności 512 GB jako wystarczającego potwierdzenia availability.
+
+⸻
+
+PROBLEM 3 — nieuzasadnione sloty DE
+
+Zadanie dotyczyło wyłącznie:
+
+Samsung NL
+Netherlands
+
+a ResearchState zawierał:
+
+price@DE
+availability@DE
+
+Znajdź przyczynę.
+
+Required market slots muszą pochodzić wyłącznie z rynków wymaganych przez aktualny goal.
+
+Dla zadania NL nie twórz slotów DE.
+
+Nie usuwaj obsługi multi-market.
+Napraw tylko market scoping.
+
+⸻
+
+FOCUSED TESTY
+
+Wykonaj tylko deterministyczne testy.
+
+TEST A — EXACT_URL
+
+Input zawiera:
+
+* konkretny URL;
+* „nie używaj web.search”;
+* „nie używaj innych źródeł”.
+
+Oczekiwane:
+
+* plan może wykonać web.fetch(EXACT_URL);
+* zero web.search;
+* zero fetch innych URL;
+* niekompletne evidence → PARTIAL.
+
+TEST B — availability ambiguous
+
+Treść:
+
+Samsung Galaxy S26 Ultra
+512 GB｜12 GB RAM
+Kopen
+Purchase Option
+Combinatie niet beschikbaar
+
+Oczekiwane:
+
+availability != CONFIRMED
+
+TEST C — availability explicit
+
+Treść jednoznacznie wiąże:
+
+Galaxy S26 Ultra 512 GB
+Direct beschikbaar
+Nu kopen
+
+Oczekiwane:
+
+availability = CONFIRMED
+
+TEST D — market scope
+
+Goal:
+
+Samsung Galaxy S26 Ultra 512 GB in Nederland
+
+Oczekiwane required market slots:
+
+price@NL
+availability@NL
+
+Brak:
+
+price@DE
+availability@DE
+
+⸻
+
+Nie zmieniaj:
+
+* Price Evidence Semantics;
+* Search → Fetch;
+* candidate binding;
+* link discovery dla normalnego researchu;
+* Capability Registry;
+* Human Gateway;
+* Synthesis Gate;
+* budżetów 8/3/2.
+
+Nie uruchamiaj live web.
+Nie uruchamiaj pełnego suite.
+
+Podaj:
+
+1. przyczynę ignorowania EXACT_URL/no-search;
+2. przyczynę fałszywego availability CONFIRMED;
+3. skąd pojawiły się DE slots;
+4. dokładne poprawki;
+5. wyniki TEST A–D;
+6. zmienione pliki.
+
+Po raporcie STOP.
