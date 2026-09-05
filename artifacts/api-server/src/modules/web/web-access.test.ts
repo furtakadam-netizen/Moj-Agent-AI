@@ -875,31 +875,30 @@ test("product evidence stays bound to the requested model and storage variant", 
   );
 });
 
-test("price evidence selects the sale price and keeps availability independent", async () => {
-  const request =
-    "Sprawdź cenę i dostępność Samsung Galaxy S26 Ultra 512 GB w Holandii.";
-  const url =
-    "https://www.samsung.com/nl/smartphones/galaxy-s26-ultra/buy/";
-  const makeContext = (text: string): ModelDecisionContext => ({
-    originalRequest: request,
-    plan: [],
-    memory,
-    stepResults: [
-      {
-        sequence: 1,
-        toolName: "web.fetch",
-        input: { url },
-        result: {
-          url,
-          title: "Samsung Galaxy S26 Ultra 512 GB kopen",
-          text,
-        },
+const makePriceEvidenceContext = (text: string): ModelDecisionContext => ({
+  originalRequest:
+    "Sprawdź cenę i dostępność Samsung Galaxy S26 Ultra 512 GB w Holandii.",
+  plan: [],
+  memory,
+  stepResults: [
+    {
+      sequence: 1,
+      toolName: "web.fetch",
+      input: {
+        url: "https://www.samsung.com/nl/smartphones/galaxy-s26-ultra/buy/",
       },
-    ],
-  });
+      result: {
+        url: "https://www.samsung.com/nl/smartphones/galaxy-s26-ultra/buy/",
+        title: "Samsung Galaxy S26 Ultra 512 GB kopen",
+        text,
+      },
+    },
+  ],
+});
 
+test("Evidence Semantics TEST A confirms sale price and availability", async () => {
   const completeState = evaluateResearchState(
-    makeContext(
+    makePriceEvidenceContext(
       "Samsung Galaxy S26 Ultra 512 GB. €400 korting. €1.599 verkoopprijs. " +
         "Direct beschikbaar — nu kopen.",
     ),
@@ -920,7 +919,7 @@ test("price evidence selects the sale price and keeps availability independent",
   delete process.env.OPENAI_API_KEY;
   try {
     const synthesis = await generateTaskSynthesis({
-      ...makeContext(
+      ...makePriceEvidenceContext(
         "Samsung Galaxy S26 Ultra 512 GB. €400 korting. €1.599 verkoopprijs. " +
           "Direct beschikbaar — nu kopen.",
       ),
@@ -941,9 +940,11 @@ test("price evidence selects the sale price and keeps availability independent",
       process.env.OPENAI_API_KEY = originalApiKey;
     }
   }
+});
 
+test("Evidence Semantics TEST B leaves ambiguous price unconfirmed", () => {
   const ambiguousState = evaluateResearchState(
-    makeContext(
+    makePriceEvidenceContext(
       "Samsung Galaxy S26 Ultra 512 GB. €400 korting. " +
         "Direct beschikbaar — nu kopen.",
     ),
