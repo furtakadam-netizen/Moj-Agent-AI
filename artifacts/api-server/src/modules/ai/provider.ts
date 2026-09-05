@@ -10,6 +10,11 @@ import {
 } from "../orchestrator/planner";
 import { exactUrlSourceConstraint } from "../orchestrator/research-source-constraint";
 import { normalizeSearchQuery } from "../web/provider";
+import type {
+  ExternalModelProvider,
+  ModelConsultRequest,
+  ModelConsultResult,
+} from "../capabilities/execution-contracts";
 
 export type ModelDecision =
   | {
@@ -277,6 +282,104 @@ const modelBaseUrl = () =>
   process.env.AI_INTEGRATIONS_OPENAI_BASE_URL ??
   process.env.OPENAI_BASE_URL ??
   "https://api.openai.com/v1";
+
+export class ConfiguredOpenAIExternalModelProvider
+  implements ExternalModelProvider
+{
+  async consult(request: ModelConsultRequest): Promise<ModelConsultResult> {
+    const apiKey = modelApiKey();
+    if (!apiKey) {
+      return {
+        status: "failed",
+        error: "MODEL_UNAVAILABLE",
+        retryable: true,
+      };
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(`${modelBaseUrl()}/chat/completions`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model:
+            process.env.AI_INTEGRATIONS_OPENAI_MODEL ??
+            process.env.OPENAI_MODEL ??
+            "gpt-5.4-mini",
+          max_completion_tokens: request.budget?.maxTokens ?? 500,
+          response_format: { type: "json_object" },
+          messages: [
+            {
+              role: "system",
+              content:
+                "You are an external evidence consultant. Return JSON only. " +
+                "Do not call tools, change the goal, candidate, market, or complete the task. " +
+                "Interpret only the supplied evidence and follow the response contract.",
+            },
+            {
+              role: "user",
+              content: JSON.stringify({
+                task: request.task,
+                goal: request.goal,
+                context: request.context,
+                constraints: request.constraints ?? [],
+                responseContract: request.responseContract,
+                evidence: request.evidence,
+              }),
+            },
+          ],
+        }),
+      });
+    } catch {
+      return {
+        status: "failed",
+        error: "MODEL_UNAVAILABLE",
+        retryable: true,
+      };
+    }
+
+    if (!response.ok) {
+      const providerError = await createOpenAIProviderError(response);
+      return {
+        status: "failed",
+        error: isPermanentQuotaError(
+          providerError.providerType,
+          providerError.providerCode,
+        )
+          ? "MODEL_UNAVAILABLE"
+          : `MODEL_REQUEST_FAILED: ${providerError.status}`,
+        retryable: providerError.retryable,
+      };
+    }
+
+    try {
+      const payload = (await response.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const content = payload.choices?.[0]?.message?.content;
+      if (!content) {
+        return {
+          status: "failed",
+          error: "MODEL_INVALID_OUTPUT",
+          retryable: false,
+        };
+      }
+      return {
+        status: "completed",
+        output: JSON.parse(content) as unknown,
+      };
+    } catch {
+      return {
+        status: "failed",
+        error: "MODEL_INVALID_OUTPUT",
+        retryable: false,
+      };
+    }
+  }
+}
 
 const MAX_RESEARCH_ACTIONS = 8;
 const MAX_RESEARCH_SLOT_ATTEMPTS = 3;

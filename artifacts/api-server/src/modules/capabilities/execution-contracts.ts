@@ -46,9 +46,16 @@ export type AgentLesson = {
 
 export type ModelConsultRequest = {
   id: string;
+  task: string;
   goal: string;
   context?: unknown;
   constraints?: string[];
+  responseContract?: string;
+  evidence?: unknown;
+  budget?: {
+    timeoutMs?: number;
+    maxTokens?: number;
+  };
 };
 
 export type ModelConsultResult =

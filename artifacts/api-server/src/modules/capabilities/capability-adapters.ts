@@ -2,6 +2,13 @@ import {
   getRegisteredTool,
   type RegisteredTool,
 } from "../tools/tool-registry";
+import {
+  ConfiguredOpenAIExternalModelProvider,
+} from "../ai/provider";
+import {
+  ModelGateway,
+  type ModelGatewayRequest,
+} from "../ai/model-gateway";
 import { CapabilityRegistry } from "./capability-registry";
 import type {
   CapabilityContext,
@@ -91,12 +98,51 @@ export const humanActionCapability: CapabilityDefinition<
   },
 };
 
+type ModelConsultCapabilityInput = {
+  request: ModelGatewayRequest<unknown>;
+};
+
+export const modelConsultCapability: CapabilityDefinition<
+  ModelConsultCapabilityInput,
+  CapabilityResult<unknown>
+> = {
+  name: "model.consult",
+  description:
+    "Analizuje przekazany kontekst przez skonfigurowany model z walidacją schema.",
+  risk: "medium",
+  async isUsable() {
+    return Boolean(
+      process.env.AI_INTEGRATIONS_OPENAI_API_KEY ?? process.env.OPENAI_API_KEY,
+    );
+  },
+  async execute(input) {
+    const result = await new ModelGateway(
+      new ConfiguredOpenAIExternalModelProvider(),
+    ).consult(input.request);
+    if (result.status === "failed") {
+      return {
+        status: "failed",
+        error: `${result.code}: ${result.error}`,
+        retryable: result.retryable,
+      };
+    }
+    return {
+      status: "completed",
+      output: result.output,
+      evidence: result.providerEvidence,
+    };
+  },
+};
+
 export const createDefaultCapabilityRegistry = () => {
   const registry = new CapabilityRegistry();
   registry.register(webSearchCapability as CapabilityDefinition<unknown, unknown>);
   registry.register(webFetchCapability as CapabilityDefinition<unknown, unknown>);
   registry.register(
     humanActionCapability as CapabilityDefinition<unknown, unknown>,
+  );
+  registry.register(
+    modelConsultCapability as CapabilityDefinition<unknown, unknown>,
   );
   return registry;
 };

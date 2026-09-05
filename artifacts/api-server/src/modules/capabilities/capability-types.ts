@@ -59,7 +59,11 @@ export interface CapabilityDefinition<Input = unknown, Output = unknown>
   isUsable(context: CapabilityContext): Promise<boolean>;
 }
 
-export type CapabilityName = "web.search" | "web.fetch" | "human.action";
+export type CapabilityName =
+  | "web.search"
+  | "web.fetch"
+  | "human.action"
+  | "model.consult";
 
 export type HumanActionCapabilityInput = {
   instruction: string;

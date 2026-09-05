@@ -4,6 +4,7 @@ import { evaluateActionPolicy } from "../policy/policy-engine";
 import {
   createDefaultCapabilityRegistry,
   humanActionCapability,
+  modelConsultCapability,
   webFetchCapability,
   webSearchCapability,
 } from "./capability-adapters";
@@ -74,10 +75,11 @@ test("CapabilityRegistry fails closed and adapters delegate through Action Gatew
 
   const defaultRegistry = createDefaultCapabilityRegistry();
   const available = await defaultRegistry.listAvailable(context());
-  assert.deepEqual(
-    available.map((capability) => capability.name),
-    ["web.search", "web.fetch", "human.action"],
-  );
+  assert.deepEqual(available.map((capability) => capability.name).slice(0, 3), [
+    "web.search",
+    "web.fetch",
+    "human.action",
+  ]);
 
   const delegated = await defaultRegistry.execute(
     "web.search",
@@ -101,7 +103,9 @@ test("foundation adapters preserve the existing tool names and risk boundaries",
   assert.equal(webSearchCapability.name, "web.search");
   assert.equal(webFetchCapability.name, "web.fetch");
   assert.equal(humanActionCapability.name, "human.action");
+  assert.equal(modelConsultCapability.name, "model.consult");
   assert.equal(webSearchCapability.risk, "low");
   assert.equal(webFetchCapability.risk, "low");
   assert.equal(humanActionCapability.risk, "high");
+  assert.equal(modelConsultCapability.risk, "medium");
 });
