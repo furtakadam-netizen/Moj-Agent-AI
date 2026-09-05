@@ -1,4 +1,5 @@
 import { CapabilityRegistry } from "./capability-registry";
+import type { ExecutionResult } from "./execution-contracts";
 import type {
   CapabilityContext,
   CapabilityDefinition,
@@ -64,9 +65,23 @@ export class CapabilityRouter {
     selection: CapabilitySelection,
     input: unknown,
     context: CapabilityContext,
-  ): Promise<unknown> {
-    const route = await this.resolve(selection, context);
-    return route.definition.execute(input, context);
+  ): Promise<ExecutionResult> {
+    const parts = selectionParts(selection);
+    let route: CapabilityRoute;
+    try {
+      route = await this.resolve(selection, context);
+    } catch (error) {
+      if (error instanceof Error && error.name === "CapabilityUnavailableError") {
+        return {
+          status: "unavailable",
+          error: "CAPABILITY_UNAVAILABLE",
+          capability: parts.capability,
+          ...(parts.providerId ? { providerId: parts.providerId } : {}),
+        };
+      }
+      throw error;
+    }
+    return route.definition.execute(input, context) as Promise<ExecutionResult>;
   }
 }
 

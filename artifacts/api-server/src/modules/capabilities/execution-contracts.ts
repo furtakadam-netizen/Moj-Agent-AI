@@ -20,6 +20,12 @@ export type ExecutionResult =
       status: "human_required";
       reason: string;
       requestedAction: string;
+    }
+  | {
+      status: "unavailable";
+      error: "CAPABILITY_UNAVAILABLE";
+      capability: string;
+      providerId?: string;
     };
 
 export type MemoryEntry = {

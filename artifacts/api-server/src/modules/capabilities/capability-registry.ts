@@ -6,6 +6,14 @@ import type {
 const providerIdFor = (definition: CapabilityDefinition<unknown, unknown>) =>
   definition.providerId ?? definition.name;
 
+const providerPriorityFor = (
+  definition: CapabilityDefinition<unknown, unknown>,
+): number =>
+  typeof definition.priority === "number" &&
+  Number.isFinite(definition.priority)
+    ? definition.priority
+    : 0;
+
 export class CapabilityUnavailableError extends Error {
   constructor(capability: string, providerId?: string) {
     super(
@@ -104,22 +112,33 @@ export class CapabilityRegistry {
     const available: Array<{
       providerId: string;
       definition: CapabilityDefinition<unknown, unknown>;
+      priority: number;
     }> = [];
     for (const [candidateId, definition] of providers) {
       if (await this.isUsable(definition, context)) {
-        available.push({ providerId: candidateId, definition });
+        available.push({
+          providerId: candidateId,
+          definition,
+          priority: providerPriorityFor(definition),
+        });
       }
     }
     if (available.length === 0) {
       throw new CapabilityUnavailableError(name);
     }
-    if (available.length > 1) {
+    const highestPriority = Math.min(
+      ...available.map((candidate) => candidate.priority),
+    );
+    const preferred = available.filter(
+      (candidate) => candidate.priority === highestPriority,
+    );
+    if (preferred.length > 1) {
       throw new AmbiguousCapabilityError(
         name,
-        available.map((candidate) => candidate.providerId),
+        preferred.map((candidate) => candidate.providerId),
       );
     }
-    const selected = available[0];
+    const selected = preferred[0];
     return {
       capability: name,
       providerId: selected.providerId,

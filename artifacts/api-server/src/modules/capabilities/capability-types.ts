@@ -49,6 +49,7 @@ export interface CapabilityContext {
 
 export interface CapabilityProvider<Input = unknown, Output = unknown> {
   readonly providerId?: string;
+  readonly priority?: number;
   execute(input: Input, context: CapabilityContext): Promise<Output>;
 }
 
@@ -60,6 +61,7 @@ export interface CapabilityDefinition<Input = unknown, Output = unknown>
    * Definitions without one use the capability name as their provider id.
    */
   readonly providerId?: string;
+  readonly priority?: number;
   readonly description: string;
   readonly risk: CapabilityRisk;
   isUsable(context: CapabilityContext): Promise<boolean>;

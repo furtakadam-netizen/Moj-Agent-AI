@@ -67,7 +67,7 @@ import {
   createDefaultCapabilityRegistry,
 } from "../capabilities/capability-adapters";
 import { CapabilityRouter } from "../capabilities/capability-router";
-import type { CapabilityResult } from "../capabilities/capability-types";
+import type { ExecutionResult } from "../capabilities/execution-contracts";
 
 const OWNER_SCOPE = "anonymous";
 const capabilityRouter = new CapabilityRouter(createDefaultCapabilityRegistry());
@@ -95,7 +95,7 @@ async function executeRoutedWebTool(input: {
       policyGrant: input.policyGrant,
       actionGateway: capabilityActionGateway,
     },
-  )) as CapabilityResult<unknown>;
+  )) as ExecutionResult;
   if (routed.status !== "completed") {
     throw new TaskStateConflictError(
       `Web capability did not complete: ${input.tool.name}`,

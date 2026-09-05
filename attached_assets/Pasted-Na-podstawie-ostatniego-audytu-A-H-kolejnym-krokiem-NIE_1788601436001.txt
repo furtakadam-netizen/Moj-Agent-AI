@@ -1,0 +1,302 @@
+Na podstawie ostatniego audytu A–H kolejnym krokiem NIE jest jeszcze Memory Router.
+
+Największą luką funkcjonalną PRIMARY AGENT jest obecnie:
+
+B. Capability Router = PARTIAL
+
+Mamy już:
+
+* CapabilityRegistry;
+* CapabilityDefinition;
+* CapabilityProvider;
+* web.search;
+* web.fetch;
+* human.action;
+* model.consult;
+* ModelGateway;
+* EvidenceInterpreter;
+* Action Gateway;
+* Persistent Runner.
+
+Teraz dodaj najmniejszy możliwy deterministyczny Capability Router, który zacznie scalać te elementy.
+
+Nie przebudowuj orchestratora.
+
+CEL
+
+Docelowy przepływ tego kroku:
+
+PRIMARY AGENT
+→ żądanie capability
+→ CapabilityRouter
+→ CapabilityRegistry
+→ wybór dostępnego providera
+→ istniejąca ścieżka wykonawcza
+→ RESULT
+→ PRIMARY AGENT
+
+PRIMARY AGENT nadal:
+
+* posiada goal;
+* planuje;
+* decyduje, jakiego capability potrzebuje;
+* ocenia result;
+* decyduje o następnym kroku;
+* decyduje o completion.
+
+CapabilityRouter NIE jest plannerem.
+
+1. Najpierw reuse
+
+Przed napisaniem kodu sprawdź istniejące:
+
+* CapabilityRegistry;
+* capability adapters;
+* Tool Registry;
+* Action Gateway;
+* Persistent Runner;
+* Human Gateway;
+* ModelGateway;
+* model.consult.
+
+Nie twórz duplikatów istniejących mechanizmów.
+
+Jeżeli część routingu już istnieje, rozszerz ją minimalnie.
+
+2. CapabilityRouter
+
+Dodaj mały:
+
+CapabilityRouter
+
+Powinien otrzymywać:
+
+* requested capability;
+* CapabilityContext;
+* request/input;
+* opcjonalne execution constraints.
+
+Powinien:
+
+1. znaleźć capability w Registry;
+2. sprawdzić isUsable() fail-closed;
+3. znaleźć dostępnego providera;
+4. wybrać provider deterministycznie;
+5. wykonać przez właściwą istniejącą ścieżkę;
+6. zwrócić ujednolicony result.
+
+3. Provider selection
+
+Nie używaj LLM do wyboru providera.
+
+Na tym etapie wystarczy:
+
+* exact capability match;
+* availability;
+* deterministic priority;
+* następny provider, jeśli pierwszy unavailable.
+
+Jeżeli żaden provider nie może wykonać capability:
+
+CAPABILITY_UNAVAILABLE
+
+Nie zgaduj i nie wybieraj niepowiązanego narzędzia.
+
+4. Obsługiwane capabilities
+
+Na tym etapie tylko istniejące:
+
+web.search
+web.fetch
+human.action
+model.consult
+
+Nie dodawaj nowych capabilities.
+
+5. Zachowaj istniejące ścieżki bezpieczeństwa
+
+Router nie może umożliwić:
+
+CapabilityRouter → provider
+
+jeżeli omijałoby to wymagane istniejące zabezpieczenia.
+
+Dla web/human zachowaj istniejące:
+
+Policy
+→ Action Gateway
+→ Persistent Runner
+→ Evidence/Verification
+
+Dla model.consult zachowaj obecne ograniczenie:
+
+PRIMARY AGENT
+→ model.consult
+→ ModelGateway
+→ ExternalModelProvider
+→ validated structured result
+→ PRIMARY AGENT
+
+External model nadal nie otrzymuje ownership celu ani głównych tools.
+
+6. Human Gateway
+
+human.action ma być routowalne przez ten sam CapabilityRouter.
+
+Nie zmieniaj obecnego durable Human Action lifecycle.
+
+Po:
+
+WAITING_HUMAN
+→ human result
+
+sterowanie nadal wraca do PRIMARY AGENT i istniejącego planu.
+
+Router nie może zmienić człowieka w planner/supervisor.
+
+7. model.consult
+
+model.consult również ma być normalnym capability.
+
+Router może wybrać jego provider.
+
+Nie oznacza to jednak, że external model może:
+
+* wykonać web.search;
+* wykonać web.fetch;
+* zmienić goal;
+* zmienić candidate/market;
+* oznaczyć task COMPLETE.
+
+8. Minimalne podłączenie do runtime
+
+Nie przepinaj całego orchestratora jednocześnie.
+
+Znajdź JEDEN najmniejszy istniejący punkt, w którym PRIMARY AGENT wybiera/wykonuje capability, i podłącz Router tam jako kompatybilną warstwę.
+
+Nie zmieniaj zachowania pozostałych ścieżek.
+
+W raporcie dokładnie wskaż ten punkt.
+
+9. Unified result
+
+Jeżeli istniejący ExecutionResult może zostać użyty bez dużego refactoru — użyj go.
+
+Preferowany kontrakt:
+
+completed
+failed
+human_required
+unavailable
+
+Jeżeli obecny typ tego nie obsługuje, wykonaj minimalne rozszerzenie.
+
+Nie twórz drugiego konkurencyjnego ExecutionResult.
+
+10. Focused testy
+
+Bez live web.
+
+TEST A — web
+
+web.search available
+
+Oczekiwane:
+
+PRIMARY AGENT request
+→ CapabilityRouter
+→ istniejący web adapter
+→ Action Gateway
+
+TEST B — provider fallback
+
+provider priority 1 unavailable
+provider priority 2 available
+
+Oczekiwane:
+
+wybrany provider 2.
+
+TEST C — unavailable
+
+wszystkie providery unavailable
+
+Oczekiwane:
+
+CAPABILITY_UNAVAILABLE
+
+i zero wykonanych akcji.
+
+TEST D — model
+
+model.consult
+
+Oczekiwane:
+
+CapabilityRouter
+→ ModelGateway
+→ mock ExternalModelProvider
+→ validated result.
+
+External model nie otrzymuje tools.
+
+TEST E — human
+
+human.action
+
+Oczekiwane:
+
+CapabilityRouter
+→ istniejąca ścieżka Human Gateway.
+
+Nie zmieniaj durable WAITING/RESUME.
+
+11. NIE RÓB
+
+Nie implementuj teraz:
+
+* Memory Router;
+* durable memory lifecycle;
+* Lessons lifecycle;
+* MCP client;
+* nowych providerów modeli;
+* model.compare;
+* model.critic;
+* subagentów;
+* crews/swarm;
+* Local Agent routing;
+* Android routing;
+* browser/computer-use;
+* nowych heurystyk Evidence Semantics.
+
+Nie zmieniaj:
+
+* Search → Fetch;
+* ResearchState;
+* candidate binding;
+* Completion/Synthesis Gate;
+* EvidenceInterpreter;
+* Persistent Runner invariants.
+
+Nie uruchamiaj live web.
+Nie uruchamiaj pełnego suite.
+Nie dodawaj ciężkich zależności.
+
+RAPORT
+
+Po implementacji podaj:
+
+1. jakie istniejące elementy zostały wykorzystane;
+2. zmienione pliki;
+3. dokładny kontrakt CapabilityRouter;
+4. gdzie został minimalnie podłączony do runtime;
+5. jak wybierany jest provider;
+6. jak wygląda CAPABILITY_UNAVAILABLE;
+7. czy web/human nadal przechodzą przez Action Gateway/Persistent Runner;
+8. czy model.consult nadal przechodzi przez ModelGateway i schema validation;
+9. czy PRIMARY AGENT nadal posiada goal i completion;
+10. wyniki TEST A–E;
+11. jaką NOWĄ realną możliwość dostał agent;
+12. najmniejszy następny krok.
+
+Po raporcie STOP.
