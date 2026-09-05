@@ -594,30 +594,10 @@ const searchResultForUrl = (
 
 const evidenceTextForStep = (
   step: ModelDecisionContext["stepResults"][number],
-  steps: ModelDecisionContext["stepResults"],
-  market?: MarketDefinition,
+  _steps: ModelDecisionContext["stepResults"],
+  _market?: MarketDefinition,
 ): string => {
-  const base = [searchQuery(step), resultText(step.result)];
-  if (step.toolName === "web.fetch") {
-    const url = asResultRecord(step.result)?.url;
-    if (typeof url === "string") {
-      base.push(
-        ...searchResultForUrl(steps, url)
-          .map((search) => searchQuery(search))
-          .filter((query) => {
-            if (!market) return true;
-            const mentionedMarkets = MARKET_DEFINITIONS.filter((candidate) =>
-              candidate.evidencePattern.test(query),
-            );
-            return (
-              mentionedMarkets.length === 1 &&
-              mentionedMarkets[0]?.key === market.key
-            );
-          }),
-      );
-    }
-  }
-  return base.join(" ");
+  return resultText(step.result);
 };
 
 const slotMatchesEvidence = (
@@ -955,6 +935,50 @@ const targetedRequirementTerms = (
   return definition.queryTerms;
 };
 
+const researchActionTarget = (
+  context: ModelDecisionContext,
+  definition: ResearchSlotDefinition,
+): ResearchActionTarget => ({
+  requirement: definition.id,
+  market: definition.market,
+  candidate: currentResearchCandidate(context),
+  intent: definition.id.startsWith("pricing:")
+    ? "pricing"
+    : definition.id.startsWith("availability:")
+      ? "availability"
+      : definition.id === "candidate_evidence"
+        ? "candidate_evidence"
+        : "general_evidence",
+});
+
+const queryHasMarketSignal = (
+  query: string,
+  market: MarketDefinition,
+): boolean => market.requestPattern.test(query);
+
+const queryHasTargetDimensions = (
+  query: string,
+  target: ResearchActionTarget,
+): boolean => {
+  const requirementSignal =
+    target.intent === "pricing"
+      ? PRICE_EVIDENCE_PATTERN.test(query)
+      : target.intent === "availability"
+        ? AVAILABILITY_EVIDENCE_PATTERN.test(query)
+        : target.intent === "candidate_evidence"
+          ? /\b(product\s+page|specific\s+model|official|specifications?)\b/i.test(query)
+          : true;
+  const marketSignal = target.market
+    ? queryHasMarketSignal(query, target.market)
+    : true;
+  const candidateSignal = target.candidate
+    ? query.toLocaleLowerCase("en-US").includes(
+        target.candidate.toLocaleLowerCase("en-US"),
+      )
+    : true;
+  return requirementSignal && marketSignal && candidateSignal;
+};
+
 const followUpResearchQuery = (
   context: ModelDecisionContext,
   slot: ResearchSlotState,
@@ -964,7 +988,8 @@ const followUpResearchQuery = (
   );
   if (!definition) return undefined;
   const used = allUsedQueryHashes(context);
-  const candidate = currentResearchCandidate(context);
+  const target = researchActionTarget(context, definition);
+  const candidate = target.candidate;
   const subject = researchSubjectTerms(context.originalRequest, definition.market);
   const requirementTerms = targetedRequirementTerms(definition);
   const candidateTerms = candidate ? [candidate] : [];
@@ -977,7 +1002,13 @@ const followUpResearchQuery = (
   for (const terms of variants) {
     const rawQuery = terms.join(" ");
     const query = normalizeSearchQuery(rawQuery).slice(0, 200);
-    if (query && !used.has(queryHash(query))) return query;
+    if (
+      query &&
+      queryHasTargetDimensions(query, target) &&
+      !used.has(queryHash(query))
+    ) {
+      return query;
+    }
   }
   return undefined;
 };
@@ -1018,26 +1049,68 @@ const nextUnfetchedWebSource = (
   const definition = allResearchDefinitions().find(
     (candidate) => candidate.id === slot.id,
   );
+  if (!definition) return undefined;
+  const target = researchActionTarget(context, definition);
+  const fetchedSourceKinds = new Set(
+    context.stepResults
+      .filter((step) => step.toolName === "web.fetch")
+      .map((step) => {
+        const text = resultText(step.result);
+        if (
+          /\b(category|categories|listing|listings|homepage|home|redirect|search results|all smartphones)\b/i.test(
+            text,
+          )
+        ) {
+          return "low-value";
+        }
+        return PRODUCT_MODEL_PATTERN.test(text) ? "product" : "other";
+      }),
+  );
   const candidates = webSearchResults(latestSearch)
-    .map((result) => ({
-      url: typeof result.url === "string" ? result.url : "",
-      matches:
+    .map((result) => {
+      const url = typeof result.url === "string" ? result.url : "";
+      const sourceText = resultText(result);
+      const lowValue =
+        /\b(category|categories|listing|listings|homepage|home|redirect|search results|all smartphones)\b/i.test(
+          sourceText,
+        );
+      const sourceKind = lowValue
+        ? "low-value"
+        : PRODUCT_MODEL_PATTERN.test(sourceText)
+          ? "product"
+          : "other";
+      const marketBinding = target.market
+        ? target.market.evidencePattern.test(sourceText)
+        : true;
+      const otherMarketBinding = MARKET_DEFINITIONS.some(
+        (market) =>
+          market.key !== target.market?.key &&
+          market.evidencePattern.test(sourceText),
+      );
+      const requirementMatch =
         slot.id === "sources" ||
-        Boolean(
-          definition &&
-            slotMatchesEvidence(
-              definition,
-              `${searchQuery(latestSearch)} ${resultText(result)}`,
-            ),
-        ),
-    }))
+        (target.intent === "pricing"
+          ? PRICE_EVIDENCE_PATTERN.test(sourceText)
+          : target.intent === "availability"
+            ? AVAILABILITY_EVIDENCE_PATTERN.test(sourceText)
+            : target.intent === "candidate_evidence"
+              ? PRODUCT_MODEL_PATTERN.test(sourceText)
+              : slotMatchesEvidence(definition, sourceText));
+      const candidateMatch = target.candidate
+        ? sourceText.toLocaleLowerCase("en-US").includes(
+            target.candidate.toLocaleLowerCase("en-US"),
+          )
+        : true;
+      const score =
+        (marketBinding ? 8 : otherMarketBinding ? -3 : 1) +
+        (requirementMatch ? 4 : 0) +
+        (candidateMatch ? 3 : 0) +
+        (fetchedDomains.has(urlDomain(url)) ? 0 : 1) -
+        (sourceKind === "low-value" && fetchedSourceKinds.has(sourceKind) ? 4 : 0);
+      return { url, score };
+    })
     .filter((candidate) => candidate.url.startsWith("http") && !fetched.has(candidate.url))
-    .sort((left, right) => {
-      const score = (candidate: typeof left) =>
-        (candidate.matches ? 2 : 0) +
-        (fetchedDomains.has(urlDomain(candidate.url)) ? 0 : 1);
-      return score(right) - score(left);
-    });
+    .sort((left, right) => right.score - left.score);
   return candidates[0]?.url;
 };
 

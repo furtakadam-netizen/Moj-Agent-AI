@@ -56,3 +56,9 @@ Stagnacja researchu jest prawdziwa dopiero po próbie targeted recovery: najpier
 **Why:** Sama liczba potwierdzonych slotów nie pokazuje, czy pozostało jeszcze sensowne działanie dla jawnie znanego braku.
 
 **How to apply:** Nie zwiększaj budżetu; wykorzystuj istniejące próby i akcje na precyzyjne query. Dopiero brak nowego query/źródła albo wyczerpanie budżetu uzasadnia `STAGNATION`/`PARTIAL_RESULT`.
+
+Market-specific confirmation musi wynikać z fetched source evidence (URL/tytuł/treść), nie z query użytego do znalezienia źródła; source selection powinien preferować binding rynku, requirement, kandydata i użyteczny typ strony.
+
+**Why:** Query `model price Poland` może zwrócić stronę NL; przeniesienie marketu z intencji wyszukiwania do evidence fałszuje `price@PL` i marnuje budżet na podobne listingi.
+
+**How to apply:** Waliduj target query przed wykonaniem, ale podczas confirmation sprawdzaj market binding wyłącznie w provenance źródła. Ranking URL-i powinien karać powtarzalne low-value category/listing/redirect sources.
