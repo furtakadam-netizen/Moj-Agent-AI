@@ -327,6 +327,9 @@ const modelBaseUrl = () =>
   process.env.OPENAI_BASE_URL ??
   "https://api.openai.com/v1";
 
+const BRIDGE_CRITICAL_EVALUATION_INSTRUCTION =
+  "Do not treat majority agreement as proof. Evaluate each position independently. If a minority position has stronger evidence or logic, choose it. Actively look for faulty assumptions, contradictions, missing alternatives, and the possibility that all responses are wrong. Model roles are task functions, not a hierarchy.";
+
 export class ConfiguredOpenAIExternalModelProvider
   implements ExternalModelProvider
 {
@@ -361,7 +364,8 @@ export class ConfiguredOpenAIExternalModelProvider
               content:
                 "You are an external evidence consultant. Return JSON only. " +
                 "Do not call tools, change the goal, candidate, market, or complete the task. " +
-                "Interpret only the supplied evidence and follow the response contract.",
+                "Interpret only the supplied evidence and follow the response contract. " +
+                BRIDGE_CRITICAL_EVALUATION_INSTRUCTION,
             },
             {
               role: "user",
@@ -494,7 +498,8 @@ export class ConfiguredClaudeExternalModelProvider
           system:
             "You are an external evidence consultant. Return JSON only. " +
             "Do not call tools, change the goal, candidate, market, or complete the task. " +
-            "Interpret only the supplied evidence and follow the response contract.",
+            "Interpret only the supplied evidence and follow the response contract. " +
+            BRIDGE_CRITICAL_EVALUATION_INSTRUCTION,
           messages: [
             {
               role: "user",
