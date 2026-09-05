@@ -298,7 +298,7 @@ export const agentPlanDecisions = pgTable(
     index("agent_plan_decisions_plan_id_idx").on(table.planId),
     check(
       "agent_plan_decisions_valid_decision",
-      sql`${table.decision} IN ('tool_call', 'final', 'human_required')`,
+      sql`${table.decision} IN ('tool_call', 'capability_call', 'final', 'human_required')`,
     ),
     check(
       "agent_plan_decisions_valid_source",

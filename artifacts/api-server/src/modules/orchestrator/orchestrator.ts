@@ -55,6 +55,11 @@ import type {
   ResearchStateSummary,
 } from "../ai/provider";
 import {
+  MultiModelConsultRequestSchema,
+  type MultiModelConsultResult,
+} from "../ai/multi-model-gateway";
+import { toMultiModelConsultObservation } from "../ai/model-consult-observation";
+import {
   applyResearchCompletionGuard,
   canSynthesizeResearch,
   evaluateResearchState,
@@ -403,7 +408,10 @@ function completedResults(
     .map((step) => ({
       sequence: step.sequence,
       toolName: step.toolName,
-      result: step.result,
+      result:
+        step.toolName === "model.consultMany"
+          ? toMultiModelConsultObservation(step.result as MultiModelConsultResult)
+          : step.result,
       input: step.input,
     }));
 }
@@ -628,8 +636,17 @@ async function persistDecision(
     stepId,
     sequence,
     decision: decision.decision,
-    toolName: decision.decision === "tool_call" ? decision.tool : null,
-    input: decision.decision === "tool_call" ? decision.input : null,
+    toolName:
+      decision.decision === "tool_call"
+        ? decision.tool
+        : decision.decision === "capability_call"
+          ? decision.capability
+          : null,
+    input:
+      decision.decision === "tool_call" ||
+      decision.decision === "capability_call"
+        ? decision.input
+        : null,
     reason: decision.reason,
     response: decision.decision === "final" ? decision.response : null,
     humanRequest:
@@ -930,6 +947,91 @@ export async function runTaskPlan(
         reviewDecision,
       );
       const modelDecision = generated.decision;
+
+      if (modelDecision.decision === "capability_call") {
+        if (modelDecision.capability !== "model.consultMany") {
+          throw new TaskStateConflictError(
+            `Unsupported model capability: ${modelDecision.capability}`,
+          );
+        }
+        if (
+          steps.some(
+            (step) =>
+              step.toolName === "model.consultMany" &&
+              step.status === PLAN_STEP_STATUS.COMPLETED,
+          )
+        ) {
+          throw new TaskStateConflictError(
+            "model.consultMany is limited to one completed consultation per plan",
+          );
+        }
+        const parsedInput = MultiModelConsultRequestSchema.safeParse(
+          modelDecision.input,
+        );
+        if (!parsedInput.success) {
+          throw new TaskStateConflictError(
+            "Invalid input for model.consultMany",
+          );
+        }
+        if (
+          !next ||
+          next.stepType !== PLAN_STEP_TYPE.TOOL ||
+          next.toolName !== modelDecision.capability
+        ) {
+          next = await appendToolStep(
+            plan.id,
+            Math.max(0, ...steps.map((step) => step.sequence)) + 1,
+            modelDecision.capability,
+            modelDecision.input,
+            [...completedSequences],
+          );
+        } else {
+          await updateStep(next.id, {
+            input: { kind: "literal", value: parsedInput.data },
+          });
+        }
+        await persistDecision(
+          plan.id,
+          decisionSequence,
+          next.id,
+          generated,
+          decisionRun.actionId,
+        );
+        await updateStep(next.id, {
+          status: PLAN_STEP_STATUS.EXECUTING,
+          startedAt: next.startedAt ?? new Date(),
+          error: null,
+        });
+        const capabilityPolicy = evaluateActionPolicy(modelDecision.capability);
+        if (capabilityPolicy.decision !== "allow") {
+          throw new PolicyBypassError();
+        }
+        const routed = await capabilityRouter.execute(
+          modelDecision.capability,
+          { request: parsedInput.data },
+          {
+            idempotencyKey: `plan:${plan.id}:step:${next.id}`,
+            planId: plan.id,
+            stepId: next.id,
+            policyGrant: capabilityPolicy.grant,
+            actionGateway: capabilityActionGateway,
+          },
+        );
+        if (routed.status !== "completed") {
+          throw new TaskStateConflictError(
+            `Capability did not complete: ${modelDecision.capability}`,
+          );
+        }
+        await updateStep(next.id, {
+          status: PLAN_STEP_STATUS.COMPLETED,
+          result: routed.output,
+          error: null,
+          actionId: null,
+          evidenceId: null,
+          completedAt: new Date(),
+        });
+        continue;
+      }
 
       if (modelDecision.decision === "tool_call") {
         const tool = getRegisteredTool(modelDecision.tool);

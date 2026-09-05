@@ -24,6 +24,20 @@ export type MultiModelConsultRequest = {
   };
 };
 
+export const MultiModelConsultRequestSchema = z.object({
+  task: z.string().trim().min(1),
+  context: z.unknown().optional(),
+  constraints: z.array(z.string()).optional(),
+  responseContract: z.string().optional(),
+  evidence: z.unknown().optional(),
+  providers: z.array(z.string().trim().min(1)).optional(),
+  budget: z.object({
+    timeoutMs: z.number().int().positive().optional(),
+    maxTokens: z.number().int().positive().optional(),
+    maxProviders: z.number().int().positive().optional(),
+  }).optional(),
+});
+
 export type MultiModelConsultProviderResult = {
   providerId: string;
   model?: string;

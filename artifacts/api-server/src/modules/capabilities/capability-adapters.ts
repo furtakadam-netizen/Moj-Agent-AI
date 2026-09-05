@@ -198,6 +198,13 @@ type MultiModelConsultCapabilityInput = {
 const defaultMultiModelGateway = new MultiModelGateway(
   createDefaultModelProviderRegistry(),
 );
+let multiModelGatewayForRuntime: MultiModelGateway = defaultMultiModelGateway;
+
+export const setMultiModelGatewayForTests = (
+  gateway: MultiModelGateway | undefined,
+): void => {
+  multiModelGatewayForRuntime = gateway ?? defaultMultiModelGateway;
+};
 
 export const modelConsultCapability: CapabilityDefinition<
   ModelConsultCapabilityInput,
@@ -245,7 +252,7 @@ export const modelConsultManyCapability: CapabilityDefinition<
   async execute(input) {
     return {
       status: "completed",
-      output: await defaultMultiModelGateway.consult(input.request),
+      output: await multiModelGatewayForRuntime.consult(input.request),
     };
   },
 };

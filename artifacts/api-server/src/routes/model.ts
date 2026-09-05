@@ -1,26 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { Router, type IRouter } from "express";
-import { z } from "zod";
 import { createDefaultCapabilityRegistry } from "../modules/capabilities/capability-adapters";
 import { CapabilityRouter } from "../modules/capabilities/capability-router";
+import { MultiModelConsultRequestSchema } from "../modules/ai/multi-model-gateway";
 import { evaluateActionPolicy } from "../modules/policy/policy-engine";
 
 const router: IRouter = Router();
 const capabilityRouter = new CapabilityRouter(createDefaultCapabilityRegistry());
-
-const MultiModelConsultBody = z.object({
-  task: z.string().trim().min(1),
-  context: z.unknown().optional(),
-  constraints: z.array(z.string()).optional(),
-  responseContract: z.string().optional(),
-  evidence: z.unknown().optional(),
-  providers: z.array(z.string().trim().min(1)).optional(),
-  budget: z.object({
-    timeoutMs: z.number().int().positive().optional(),
-    maxTokens: z.number().int().positive().optional(),
-    maxProviders: z.number().int().positive().optional(),
-  }).optional(),
-});
 
 const unavailableActionGateway = {
   async executeRegisteredToolAction(): Promise<never> {
@@ -32,7 +18,7 @@ const unavailableActionGateway = {
 };
 
 router.post("/capabilities/model.consultMany", async (req, res): Promise<void> => {
-  const parsed = MultiModelConsultBody.safeParse(req.body);
+  const parsed = MultiModelConsultRequestSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({
       error: "Parametry model.consultMany mają nieprawidłowy format.",
