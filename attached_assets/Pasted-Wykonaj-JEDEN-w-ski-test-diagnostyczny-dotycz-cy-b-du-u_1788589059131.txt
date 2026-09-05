@@ -1,0 +1,126 @@
+Wykonaj JEDEN wąski test diagnostyczny dotyczący błędu ujawnionego w realnej próbie 10.
+
+Tym razem możesz testować, ale tylko ten konkretny fragment.
+
+CEL
+
+Sprawdź, czy istnieją jeszcze błędy niewidoczne z poziomu .webarchive w ścieżce:
+
+ResearchActionTarget
+→ query construction
+→ truncation/normalization
+→ final query validation
+→ web search result selection
+→ source relevance
+→ fetch
+→ ResearchState
+→ stagnation
+
+Nie wykonuj szerokiego audytu całego projektu.
+
+ODTWÓRZ KONKRETNY PROBLEM
+
+Użyj research goal odpowiadającego zadaniu wyboru najlepszego telefonu Samsung jako urządzenia dla lokalnego agenta AI, z wymaganiami PL/NL, cen, dostępności i specyfikacji.
+
+Interesuje mnie szczególnie przypadek, w którym query wcześniej zdegradowało się do słowa:
+
+specific
+
+i doprowadziło do źródeł typu specific-diets.nl.
+
+SPRAWDŹ
+
+1. Jakie dokładnie ResearchActionTarget powstaje przed wadliwym query.
+2. Jak wygląda query przed normalizacją.
+3. Jak wygląda po normalizacji.
+4. Jak wygląda po truncation.
+5. Jak wygląda query faktycznie przekazane do web.search.
+6. Czy subject/candidate/product family może zniknąć na którymkolwiek etapie.
+7. Czy market może zniknąć.
+8. Czy requirement może zniknąć.
+9. Czy generic strategy word może zostać samo jako final query.
+10. Czy final validation działa po WSZYSTKICH transformacjach.
+11. Czy source relevance może zaakceptować wynik niepowiązany z subject.
+12. Czy nowa domena może nadal przeważyć nad subject mismatch.
+13. Czy specific-diets.nl zostałoby teraz odrzucone.
+14. Czy invalid query zużywa research budget.
+15. Czy invalid query zwiększa attempts per slot.
+16. Czy invalid query zwiększa stagnation.
+17. Czy odrzucony irrelevant source zwiększa stagnation.
+18. Czy jeden wadliwy target może blokować przejście do następnego MISSING slotu.
+19. Czy query dedup może ponownie spowodować przedwczesny stop.
+20. Czy istnieje jakakolwiek ścieżka replay/fallback/recovery omijająca query validation.
+
+WAŻNE
+
+Nie zmieniaj architektury tylko dlatego, że coś wygląda nieidealnie.
+
+Jeśli znajdziesz błąd:
+
+* popraw tylko konkretną przyczynę;
+* nie dodawaj frameworka;
+* nie zwiększaj budżetu;
+* nie rozszerzaj zakresu.
+
+Jeśli nie znajdziesz dodatkowego błędu:
+
+* nie wymyślaj zmian.
+
+DOPUSZCZALNE TESTY
+
+Możesz wykonać:
+
+* focused unit test;
+* focused integration test;
+* lokalne wywołanie query buildera;
+* kontrolowane przejście przez provider/orchestrator;
+* inspekcję runtime state;
+* minimalne logowanie diagnostyczne.
+
+Możesz wykonać dokładnie tyle, ile potrzeba do potwierdzenia tej jednej ścieżki.
+
+NIE WYKONUJ
+
+Nie wykonuj:
+
+* pełnego E2E;
+* szerokiego live web research;
+* pełnej próby Samsunga;
+* wszystkich test suites;
+* Android tests;
+* Gmail tests;
+* Policy Engine audit;
+* security audit;
+* performance benchmark;
+* całego repo audit.
+
+KOSZT
+
+Minimalizuj liczbę uruchomień.
+
+Najpierw spróbuj odtworzyć błąd deterministycznie bez internetu.
+
+Live web użyj tylko wtedy, jeśli nie da się potwierdzić source relevance bez niego.
+
+RAPORT
+
+Podaj:
+
+1. co dokładnie przetestowałeś;
+2. ile testów/uruchomień wykonałeś;
+3. czy udało się odtworzyć utratę subject;
+4. na którym etapie występowała;
+5. czy final validation ją teraz blokuje;
+6. czy znalazłeś inną ścieżkę omijającą validation;
+7. czy znalazłeś błąd w source relevance;
+8. czy specific-diets.nl zostałoby obecnie odrzucone;
+9. czy invalid query wpływa na budget/attempts/stagnation;
+10. czy znalazłeś dodatkowy konkretny błąd niewidoczny w .webarchive;
+11. jeśli tak — jaki i gdzie;
+12. jakie pliki zmieniłeś;
+13. jakie minimalne testy przeszły;
+14. czy kod jest gotowy do NASZEJ realnej próby 11.
+
+Po raporcie STOP.
+
+Nie przechodź samodzielnie do szerokich testów.
