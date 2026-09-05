@@ -1,0 +1,123 @@
+Próba 16 jest dużym krokiem naprzód: candidate binding działa. Agent utrzymał Galaxy S26 Ultra i dotarł do właściwej oficjalnej strony produktu.
+
+Ale nie uznajemy jeszcze researchu za działający poprawnie.
+
+Problemem jest teraz:
+
+„potwierdzona cena: €400”
+
+To wygląda podejrzanie dla S26 Ultra 512 GB i może być np. kwotą promocji, trade-inu, rabatu albo fragmentem tekstu strony, a nie właściwą ceną urządzenia. Dodatkowo odpowiedź nie podała wprost czy produkt jest dostępny, mimo że właśnie o to pytałeś.
+
+Czyli następna bariera to już nie nawigacja, tylko semantyczna jakość evidence extraction: agent znalazł właściwą stronę, ale musi rozumieć, co dana liczba oznacza, zanim nazwie ją ceną.
+
+Napraw tylko błąd ujawniony przez realną próbę 16.
+
+Agent prawidłowo zachował kandydata:
+
+Samsung Galaxy S26 Ultra 512 GB
+
+i dotarł do właściwego źródła:
+
+https://www.samsung.com/nl/smartphones/galaxy-s26-ultra/buy/
+
+To oznacza, że candidate binding oraz Search → Fetch → Link Discovery działają.
+
+NIE zmieniaj ich.
+
+Problem:
+
+Agent uznał:
+
+potwierdzona cena: €400
+
+bez wykazania, że €400 jest rzeczywistą ceną zakupu wariantu 512 GB.
+
+Na stronie mogą występować różne kwoty:
+
+* cena produktu;
+* rabat;
+* trade-in;
+* cashback;
+* oszczędność;
+* rata;
+* promocja.
+
+Sama obecność €400 obok właściwego produktu NIE może potwierdzić price.
+
+ZASADA
+
+Evidence musi potwierdzać nie tylko wartość, ale również jej znaczenie.
+
+Dla price wymagaj kontekstu wskazującego, że kwota jest ceną zakupu właściwego produktu/wariantu.
+
+Nie potwierdzaj price, jeżeli kwota jest semantycznie związana z:
+
+* discount/korting;
+* trade-in/inruil;
+* cashback;
+* besparing/voordeel;
+* installment/termijn;
+* promotional saving.
+
+Analogicznie availability musi wynikać z rzeczywistego sygnału dostępności/zakupu, a nie tylko z istnienia strony produktu.
+
+WAŻNE
+
+Nie buduj dużego parsera cen ani nowego subsystemu.
+
+Napraw minimalnie obecną evidence evaluation tak, aby wymagała zgodności:
+
+candidate + variant + evidence type + semantic context
+
+Jeżeli nie można jednoznacznie ustalić właściwej ceny:
+
+price = PARTIAL
+
+a nie fałszywe CONFIRMED.
+
+Jeżeli nie można potwierdzić dostępności:
+
+availability = PARTIAL/MISSING.
+
+FOCUSED TEST
+
+Dla właściwej strony S26 Ultra 512 GB podaj kontrolowany tekst zawierający:
+
+* €400 korting
+* €1.599 verkoopprijs
+* 512 GB
+* sygnał możliwości zakupu
+
+Oczekiwane:
+
+price = €1.599
+
+NIE:
+
+€400
+
+Drugi przypadek:
+
+* €400 korting
+* brak jednoznacznej ceny sprzedaży
+
+Oczekiwane:
+
+price != CONFIRMED
+
+Sprawdź również, że availability jest potwierdzane niezależnie od price.
+
+Nie uruchamiaj live web, pełnego suite ani próby 17.
+
+Podaj:
+
+1. dlaczego €400 zostało uznane za cenę;
+2. dokładną zmianę;
+3. wynik obu focused testów;
+4. czy price i availability są oceniane niezależnie;
+5. zmienione pliki;
+6. czy możemy wykonać próbę 17.
+
+Po raporcie STOP.
+
+Mój Agent AI — Replit⁠￼
