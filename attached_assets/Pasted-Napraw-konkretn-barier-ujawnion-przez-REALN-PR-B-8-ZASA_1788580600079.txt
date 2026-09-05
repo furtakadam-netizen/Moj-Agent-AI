@@ -1,0 +1,401 @@
+Napraw konkretną barierę ujawnioną przez REALNĄ PRÓBĘ 8.
+
+ZASADA PRACY
+
+TY PISZESZ KOD.
+MY TESTUJEMY.
+
+Po implementacji:
+
+* minimalny typecheck/compile;
+* git diff --check;
+* raport;
+* STOP.
+
+NIE wykonuj:
+
+* próby Samsunga;
+* E2E;
+* live web;
+* web.search;
+* web.fetch;
+* controlled tests;
+* mocked tests;
+* pełnego suite;
+* szerokiego audytu.
+
+⸻
+
+WYNIK REALNEJ PRÓBY 8
+
+Plan wykonał wiele realnych akcji researchowych.
+
+Widoczna sekwencja była logicznie zbliżona do:
+
+web.search
+→ synteza
+→ web.fetch
+→ web.search
+→ web.fetch
+→ web.search
+→ web.fetch
+→ web.search
+→ web.search
+→ web.fetch
+
+Końcowy stan nadal był częściowy.
+
+Najbardziej podejrzany element:
+
+synteza pojawia się bardzo wcześnie — jako krok 2 — zanim research zebrał wymagane evidence.
+
+To wskazuje, że orchestrator może mieszać dwie różne fazy:
+
+1. RESEARCH / EVIDENCE ACQUISITION
+2. SYNTHESIS / FINAL DECISION
+
+⸻
+
+GŁÓWNA HIPOTEZA
+
+Sprawdź dokładnie, czy synthesis/finalization jest planowana lub uruchamiana zanim ResearchState spełnia warunki do finalnej decyzji.
+
+Nie zakładaj z góry, że sama obecność kroku synteza jest błędem.
+
+Najpierw ustal:
+
+1. kto tworzy krok synteza;
+2. kiedy jest dodawany do planu;
+3. czy jest statycznym krokiem planu czy dynamiczną decyzją;
+4. czy może zostać wykonany przed pełnym evidence;
+5. co dzieje się, gdy synthesis zwraca final/fallback przy niepełnym ResearchState;
+6. czy jej wynik później wpływa na kolejne decyzje;
+7. czy early synthesis może zużywać step count/budget lub deformować lifecycle planu.
+
+Napraw przyczynę, nie objaw.
+
+⸻
+
+NADRZĘDNA ZASADA
+
+Dla zadań research/comparison:
+
+RESEARCH FIRST
+→ EVIDENCE READY
+→ SYNTHESIS
+→ FINAL
+
+Nie:
+
+SEARCH
+→ SYNTHESIS
+→ dalszy research
+→ kolejne próby finalizacji
+→ chaos statusów
+
+⸻
+
+ROZDZIEL FAZY
+
+Wprowadź minimalnie wyraźne rozróżnienie faz:
+
+PHASE A — RESEARCH
+
+Dozwolone:
+
+* web.search;
+* web.fetch;
+* alternate source;
+* targeted recovery;
+* missing-evidence recovery;
+* candidate discovery;
+* candidate evidence;
+* market evidence;
+* re-evaluate ResearchState.
+
+NIEDOZWOLONE:
+
+* final recommendation;
+* final synthesis;
+* final COMPLETE.
+
+PHASE B — SYNTHESIS
+
+Dozwolona dopiero wtedy, gdy istnieje wystarczające evidence do wykonania wymaganej decyzji.
+
+Synthesis:
+
+* nie zdobywa evidence;
+* nie zastępuje brakujących danych;
+* nie może potwierdzić slotów;
+* nie może „domyślić się” braków;
+* pracuje wyłącznie na już potwierdzonym evidence.
+
+PHASE C — FINAL
+
+FINAL tylko jeśli:
+
+* Completion Contract jest spełniony;
+* synthesis wygenerowała coherent derived output;
+* jeśli użytkownik wymaga wyboru jednego kandydata, final zawiera konkretny candidate;
+* final nie wychodzi poza evidence.
+
+⸻
+
+SYNTHESIS GATE
+
+Dodaj jeden wspólny warunek:
+
+canSynthesize(state)
+
+lub odpowiednik zgodny z architekturą.
+
+Synthesis jest dozwolona dopiero jeśli:
+
+1. wszystkie REQUIRED EVIDENCE slots potrzebne do finalnej decyzji są CONFIRMED;
+2. jeśli są market-specific requirements, są potwierdzone dla właściwych rynków;
+3. jeśli jest candidate_evidence, istnieje konkretny candidate;
+4. jeśli final wymaga wyboru jednego modelu/produktu, istnieje wystarczające evidence do porównania i wyboru;
+5. nie ma MISSING wymaganych do completion;
+6. nie ma PARTIAL wymaganych do completion.
+
+Jeżeli warunki nie są spełnione:
+
+NIE SYNTHESIS.
+
+Kontynuuj research albo zakończ prawdziwym PARTIAL_RESULT.
+
+⸻
+
+SYNTHESIS NIE JEST RESEARCH ACTION
+
+Ustal wyraźnie:
+
+Synthesis nie powinna zużywać research budgetu.
+
+Research budget dotyczy:
+
+* search;
+* fetch;
+* recovery research actions.
+
+Jeśli obecnie synthesis wchodzi do tego samego licznika akcji co research, rozdziel to minimalnie.
+
+Nie zmieniaj globalnego research budgetu 8.
+
+⸻
+
+NIE TWÓRZ SYNTHESIS JAKO WCZESNEGO STAŁEGO KROKU
+
+Jeśli planner statycznie tworzy coś w stylu:
+
+1. web.search
+2. synthesis
+3. …
+
+to usuń tę zależność dla research/comparison tasks.
+
+Synthesis powinna być uruchamiana dynamicznie dopiero po:
+
+ResearchState → READY_FOR_SYNTHESIS
+
+Nie przebudowuj całego plannera.
+
+Wystarczy minimalny gate.
+
+⸻
+
+REPLAY / PERSISTENCE
+
+Bardzo ważne:
+
+Synthesis Gate musi działać także dla:
+
+* świeżego model decision;
+* fallback decision;
+* replayed decision;
+* restart/recovery;
+* persisted plan;
+* quota fallback.
+
+Nie może być ścieżki:
+
+replayed synthesis/final
+→ omija gate
+→ finalizuje niepełny research.
+
+Wykorzystaj istniejący common guard zamiast tworzyć pięć osobnych wyjątków.
+
+⸻
+
+OPENAI QUOTA
+
+Obecny known issue:
+
+insufficient_quota / credit_balance_exhausted.
+
+Nie zmieniaj quota handling.
+
+Jeśli model synthesis nie jest dostępna z powodu quota:
+
+* deterministic synthesis może działać tylko po przejściu Synthesis Gate;
+* jeśli evidence nie jest gotowe → research/partial;
+* jeśli evidence jest gotowe → deterministic derived output może zsyntetyzować wynik z evidence.
+
+Nie pozwalaj quota fallbackowi obchodzić gate.
+
+⸻
+
+DETERMINISTIC SYNTHESIS
+
+Jeżeli model jest niedostępny, deterministic synthesis powinna:
+
+* działać tylko na confirmed evidence;
+* nie tworzyć nowych faktów;
+* nie potwierdzać brakujących slotów;
+* wskazać konkretny candidate tylko jeśli evidence na to pozwala;
+* zwrócić PARTIAL_RESULT, jeśli finalnego wyboru nie da się uczciwie wykonać.
+
+⸻
+
+PLAN STATUS
+
+Sprawdź relację między:
+
+* plan steps;
+* synthesis step;
+* completedSequences;
+* PLAN_STATUS.COMPLETED;
+* PARTIAL_RESULT.
+
+Plan nie może stać się COMPLETED tylko dlatego, że wszystkie statycznie utworzone kroki mają terminal status.
+
+COMPLETED dla research task wymaga:
+
+Completion Contract satisfied.
+
+Nie:
+
+steps exhausted.
+
+⸻
+
+UI / STEP LABEL
+
+Nie rób teraz dużych zmian UI.
+
+Jeżeli krok synteza nadal istnieje jako wewnętrzny step, jest OK.
+
+Ale musi pojawiać się dopiero wtedy, gdy synthesis jest realnie dozwolona.
+
+Nie dodawaj kosmetycznych zmian.
+
+⸻
+
+NIE RUSZAJ
+
+Nie zmieniaj:
+
+* Targeted Missing-Evidence Recovery;
+* Market-Bound Evidence;
+* candidate_evidence;
+* Autonomous Barrier Recovery;
+* Human Gateway;
+* Policy Engine;
+* Action Gateway;
+* Android/Local Agent;
+* Gmail;
+* Bing RSS;
+* query/source ranking;
+* globalnej architektury;
+* Model-to-Model Gateway;
+* Lessons/Self-Improvement.
+
+⸻
+
+BUDŻETY
+
+Bez zmian:
+
+* research actions = 8;
+* attempts/slot = 3;
+* stagnation threshold = 2.
+
+Synthesis nie powinna sztucznie zużywać research budgetu.
+
+⸻
+
+TESTÓW NIE WYKONUJ
+
+Po implementacji tylko:
+
+* minimalny typecheck/compile;
+* git diff --check.
+
+NIE wykonuj:
+
+* próby 9;
+* Samsunga;
+* live web;
+* E2E;
+* mocked/controlled tests;
+* full suite;
+* broad audit.
+
+⸻
+
+RAPORT
+
+Podaj:
+
+1. kto tworzył krok synteza w próbie 8;
+2. dlaczego pojawiał się tak wcześnie;
+3. czy był statycznie zaplanowany czy dynamiczny;
+4. czy mógł wykonać się przed pełnym ResearchState;
+5. czy early synthesis wpływała na późniejszy lifecycle;
+6. czy synthesis zużywała research budget lub step count;
+7. gdzie dokładnie dodano Synthesis Gate;
+8. jakie warunki musi teraz spełnić ResearchState przed synthesis;
+9. jak obsługiwane są MISSING;
+10. jak obsługiwane są PARTIAL;
+11. jak candidate_evidence wpływa na gate;
+12. jak market-specific evidence wpływa na gate;
+13. czy synthesis może potwierdzić evidence slot;
+14. czy synthesis może tworzyć brakujące fakty;
+15. jak działa deterministic synthesis przy quota;
+16. jak replay/restart są objęte tym samym gate;
+17. czy COMPLETED nadal może wynikać wyłącznie z końca stepów;
+18. jak teraz wygląda poprawny lifecycle research task;
+19. czy budżety 8/3/2 pozostały;
+20. jakie pliki zmieniłeś;
+21. potwierdzenie, że nie wykonywałeś testów funkcjonalnych;
+22. czy MY możemy wykonać próbę 9.
+
+Po raporcie STOP.
+
+KLUCZOWA ZASADA
+
+SYNTHESIS NIE JEST KOLEJNYM KROKIEM RESEARCHU.
+
+Synthesis jest dozwolona dopiero wtedy, gdy research dostarczył wystarczające evidence.
+
+Prawidłowo:
+
+USER GOAL
+→ RESEARCH
+→ REQUIRED EVIDENCE
+→ RESEARCHSTATE READY
+→ SYNTHESIS
+→ AUTONOMOUS DECISION
+→ FINAL.
+
+Nieprawidłowo:
+
+SEARCH
+→ SYNTHESIS
+→ SEARCH
+→ FETCH
+→ SYNTHESIS/FALLBACK
+→ częściowy chaos.
+
+Agent ma najpierw wiedzieć wystarczająco dużo, a dopiero potem podejmować finalną decyzję.
