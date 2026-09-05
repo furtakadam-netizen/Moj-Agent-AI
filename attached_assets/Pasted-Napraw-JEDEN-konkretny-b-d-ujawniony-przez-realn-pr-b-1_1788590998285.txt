@@ -1,0 +1,245 @@
+Napraw JEDEN konkretny błąd ujawniony przez realną próbę 12.
+
+Nie rób szerokiego audytu.
+
+CEL PRÓBY 12
+
+Użytkownik podał prosty cel:
+
+Sprawdź aktualną cenę Samsung Galaxy S26 Ultra 512 GB w oficjalnym sklepie Samsung w Holandii.
+
+Research powinien pozostać związany z:
+
+Samsung Galaxy S26 Ultra 512 GB
+
+RZECZYWISTY BŁĄD
+
+Pierwszy web.search zwrócił wyniki z:
+
+biomaze.ir
+
+dotyczące irańskich kursów/egzaminów.
+
+Następnie system wykonał nawet:
+
+web.fetch https://biomaze.ir/
+
+Dopiero późniejszy search wrócił do Samsunga.
+
+To dowodzi, że istnieje RZECZYWISTA ścieżka runtime, która nadal może ominąć albo nie zastosować poprawnie:
+
+* Subject-Preserving Query Construction;
+* final query validation;
+* source relevance guard.
+
+Nie zakładaj przyczyny.
+
+NAJPIERW ZNAJDŹ DOKŁADNY RUNTIME PATH
+
+Ustal dla pierwszego wadliwego web.search z próby 12:
+
+1. jaki step go utworzył;
+2. czy pochodził z:
+    * initial planner;
+    * model decision;
+    * deterministic fallback;
+    * persisted/replayed action;
+    * recovery;
+    * innej ścieżki;
+3. jakie dokładnie query zostało przekazane do web providera;
+4. czy przeszło przez validateFinalResearchQuery();
+5. jaki ResearchSubject istniał w tym momencie;
+6. dlaczego query mogło zwrócić biomaze.ir.
+
+SPRAWDŹ PIERWSZY SEARCH
+
+Podejrzanym miejscem jest INITIAL web.search.
+
+Poprzedni focused test sprawdzał głównie research continuation/model override.
+
+Sprawdź, czy początkowy search utworzony przez planner/orchestrator korzysta z tego samego subject-preserving pipeline.
+
+Nie zakładaj, że tak jest.
+
+JEDEN INVARIANT
+
+Dla KAŻDEGO researchowego web.search, niezależnie od źródła:
+
+before execution → validate against ORIGINAL GOAL + ResearchSubject + ResearchActionTarget
+
+Nie może istnieć specjalna ścieżka:
+
+planner initial search → web.search
+
+omijająca ten invariant.
+
+FETCH INVARIANT
+
+Analogicznie KAŻDY researchowy web.fetch przed wykonaniem musi przejść subject relevance.
+
+Jeżeli search result jest kompletnie niezwiązany z Samsungiem:
+
+biomaze.ir
+
+NIE wolno wykonać fetch.
+
+Nawet jeśli wadliwy search jakimś sposobem się wydarzy.
+
+To jest druga linia obrony.
+
+DEFENSE IN DEPTH
+
+Po poprawce muszą istnieć dwa niezależne zabezpieczenia:
+
+A. BAD QUERY
+→ nie wykonuj search.
+
+B. BAD RESULT
+→ nie wykonuj fetch.
+
+Nie polegaj tylko na jednym.
+
+WAŻNE — NIE NAPRAWIAJ BINGA
+
+Problemem nie jest to, że wyszukiwarka może zwrócić zły wynik.
+
+Agent musi być odporny na zły wynik wyszukiwarki.
+
+Nie hardcoduj:
+
+biomaze.ir
+
+Nie twórz blacklisty tej domeny.
+
+Napraw invariant subject relevance.
+
+PARTIAL STATE
+
+W próbie 12 końcowy ResearchState był:
+
+CONFIRMED:
+
+* sources
+
+PARTIAL:
+
+* candidate_evidence
+* pricing:netherlands
+* availability:netherlands
+
+MISSING:
+
+* none
+
+System poprawnie NIE oznaczył tego jako COMPLETE.
+
+Zachowaj tę właściwość.
+
+MISSING=none NIE oznacza complete.
+
+Complete tylko gdy wszystkie wymagane slots są CONFIRMED.
+
+NIE RUSZAJ TERAZ SYNTHESIS
+
+Próba 12 zakończyła się truthful:
+
+PARTIAL_RESEARCH_RESULT
+
+Nie próbuj teraz kolejny raz przebudowywać Synthesis Gate.
+
+Najpierw napraw runtime subject bypass.
+
+FOCUSED TEST
+
+Możesz wykonać JEDEN deterministyczny test regresyjny.
+
+Ale tym razem test MUSI przejść przez ten sam entry path, którego używa pierwszy research action realnego zadania:
+
+user goal
+→ plan creation
+→ initial research action
+→ execution validation.
+
+Nie testuj wyłącznie helpera.
+
+Sprawdź:
+
+Case A
+
+Goal:
+
+Sprawdź aktualną cenę Samsung Galaxy S26 Ultra 512 GB w oficjalnym sklepie Samsung w Holandii.
+
+Initial search action musi zachować:
+
+* Samsung;
+* Galaxy S26 Ultra / odpowiedni candidate anchor;
+* pricing;
+* Netherlands/NL.
+
+Case B
+
+Podstaw kontrolowany irrelevant result:
+
+https://biomaze.ir/
+
+bez związku z Samsungiem.
+
+Musi zostać odrzucony przed fetch.
+
+Case C
+
+Podstaw poprawny Samsung NL result.
+
+Musi pozostać eligible do fetch.
+
+ACCOUNTING
+
+Odrzucony irrelevant fetch:
+
+* nie zwiększa research action budget;
+* nie zwiększa slot attempts;
+* nie zwiększa stagnation.
+
+NIE WYKONUJ
+
+* live web;
+* pełnej próby 13;
+* całego test suite;
+* Android;
+* Gmail;
+* Policy audit;
+* kolejnego szerokiego research audit.
+
+RAPORT
+
+Podaj:
+
+1. dokładne query pierwszego wadliwego search z próby 12;
+2. skąd ten search pochodził;
+3. dlaczego ominął subject-preserving pipeline;
+4. czy był to initial planner path;
+5. dlaczego biomaze.ir zostało następnie dopuszczone do fetch;
+6. gdzie umieściłeś wspólny invariant dla wszystkich research web.search;
+7. gdzie umieściłeś invariant dla wszystkich research web.fetch;
+8. czy istnieje jeszcze jakikolwiek research search path omijający validation;
+9. czy istnieje research fetch path omijający relevance;
+10. wynik focused test Case A;
+11. wynik Case B;
+12. wynik Case C;
+13. wpływ rejected result na budget/attempts/stagnation;
+14. jakie pliki zmieniłeś;
+15. czy MISSING=none + PARTIAL>0 nadal blokuje completion;
+16. czy Synthesis Gate pozostał bez zmian;
+17. czy budżety nadal wynoszą 8/3/2;
+18. czy możemy wykonać prostą realną próbę 13.
+
+Po raporcie STOP.
+
+KLUCZOWA ZASADA
+
+Nie naprawiamy kolejnego przykładu złego query.
+
+Naprawiamy invariant:
+
+KAŻDA AKCJA RESEARCHOWA MUSI ZACHOWAĆ ZWIĄZEK Z ORYGINALNYM CELEM — OD PIERWSZEGO SEARCHU DO OSTATNIEGO FETCHU.
