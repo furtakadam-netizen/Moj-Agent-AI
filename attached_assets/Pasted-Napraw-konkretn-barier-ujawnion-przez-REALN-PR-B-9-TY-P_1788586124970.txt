@@ -1,0 +1,296 @@
+Napraw konkretną barierę ujawnioną przez REALNĄ PRÓBĘ 9.
+
+TY PISZESZ KOD.
+MY TESTUJEMY.
+
+Po implementacji:
+
+* minimalny typecheck/compile;
+* git diff --check;
+* raport;
+* STOP.
+
+NIE wykonuj testów funkcjonalnych ani live web.
+
+WYNIK PRÓBY 9
+
+Synthesis Gate zadziałał.
+
+Nie było przedwczesnego final.synthesis.
+Nie było fałszywego COMPLETED.
+
+Końcowy ResearchState:
+
+PARTIAL_RESEARCH_RESULT reason=no_new_sources
+
+Evidence:
+
+CONFIRMED:
+
+* sources
+
+PARTIAL:
+
+* candidate_evidence
+* availability:netherlands
+
+MISSING:
+
+* comparison
+* specification
+* pricing:poland
+* availability:poland
+* pricing:netherlands
+
+To oznacza, że aktualną barierą NIE jest synthesis.
+
+Aktualna bariera:
+
+SOURCE DISCOVERY kończy research przez no_new_sources, mimo że istnieje wiele konkretnych MISSING/PARTIAL requirements.
+
+CEL
+
+no_new_sources nie może oznaczać jedynie:
+
+„nie mam nowego URL-a w wynikach obecnego query”.
+
+Musi oznaczać:
+
+„wyczerpałem sensowne autonomiczne sposoby znalezienia nowego evidence dla dostępnych MISSING/PARTIAL requirements w granicach budżetu.”
+
+NAJPIERW DIAGNOZA
+
+Znajdź dokładną ścieżkę ustawiającą:
+
+stopReason = "no_new_sources"
+
+Sprawdź:
+
+1. kto ją ustawia;
+2. po ilu search/fetch może wystąpić;
+3. czy jest związana tylko z wynikami ostatniego search;
+4. czy query dedup blokuje nowe semantycznie użyteczne zapytania;
+5. czy URL/domain dedup powoduje przedwczesne zatrzymanie;
+6. czy source ranking odrzuca wyniki, które mogłyby pokryć inne MISSING slots;
+7. czy system próbuje następny requirement przed zaakceptowaniem no_new_sources.
+
+Napraw konkretną przyczynę.
+
+SOURCE DISCOVERY RECOVERY
+
+Jeżeli bieżący target nie daje nowego użytecznego źródła:
+
+NIE kończ od razu researchu.
+
+Spróbuj następnego autonomicznego kierunku.
+
+Logicznie:
+
+CURRENT TARGET
+→ no useful source
+→ alternate query for SAME requirement
+→ alternate source type
+→ jeśli nadal brak:
+→ NEXT MISSING/PARTIAL requirement
+→ targeted query
+→ source discovery
+→ dopiero po wyczerpaniu dostępnych kierunków no_new_sources.
+
+REQUIREMENT PRIORITY
+
+Zachowaj:
+
+MISSING > PARTIAL > CONFIRMED.
+
+CONFIRMED nie wymaga dalszego researchu.
+
+Jeżeli np. nie udało się znaleźć pricing:poland, ale nadal istnieje:
+
+* specification MISSING;
+* comparison MISSING;
+* pricing:netherlands MISSING;
+
+agent nie może kończyć całego researchu tylko dlatego, że jedno targeted query nie znalazło nowego URL-a.
+
+QUERY EXPANSION
+
+Dla jednego requirement pozwól na kilka deterministycznie różnych strategii query w istniejącym limicie attempts/slot.
+
+Nie chodzi o kosmetyczną zmianę słów.
+
+Strategie powinny zmieniać sposób zdobycia evidence, np.:
+
+PRICE:
+
+* candidate + price + market + official product
+* candidate + price + market + retailer/product
+* candidate + storage variant + currency/market
+
+AVAILABILITY:
+
+* candidate + market + in stock
+* candidate + market + buy/order
+* candidate + market + retailer/product
+
+SPECIFICATION:
+
+* candidate + official specifications
+* candidate + RAM/storage/processor
+* candidate + technical specifications
+
+COMPARISON:
+
+* concrete candidate A vs candidate B specifications
+* official product/specification sources dla kandydatów
+* independent comparison, jeśli potrzebne.
+
+Dopasuj do obecnego systemu.
+
+Nie hardkoduj Samsunga.
+
+SOURCE TYPE ROTATION
+
+Jeżeli jeden typ źródła nie działa:
+
+official
+→ retailer/product
+→ independent technical source
+
+lub odpowiednia kolejność dla requirement.
+
+Nie traktuj zmiany source type jako evidence sama w sobie.
+
+To tylko strategia discovery.
+
+CANDIDATE DISCOVERY
+
+W próbie 9 candidate_evidence było tylko PARTIAL.
+
+Jeżeli nie istnieje wystarczająco konkretny candidate, system musi móc wrócić do candidate discovery zamiast budować wszystkie targeted queries wokół słabego/niepewnego kandydata.
+
+Rozróżnij:
+
+candidate known enough for targeted research
+
+od:
+
+candidate_evidence CONFIRMED.
+
+Agent może badać konkretnego kandydata przed pełnym confirmation, ale jeśli kandydat prowadzi do ślepej uliczki, powinien móc wybrać innego obiecującego kandydata.
+
+no_new_sources — NOWA SEMANTYKA
+
+no_new_sources może być terminalne tylko wtedy, gdy:
+
+* istnieją MISSING/PARTIAL;
+* dla wszystkich dostępnych takich requirements wyczerpano dopuszczalne attempts;
+    LUB
+* wszystkie sensowne nowe query są już użyte;
+    LUB
+* wszystkie zwrócone użyteczne URL-e są już visited/fetched/odrzucone;
+    ORAZ
+* nie istnieje inny requirement/candidate/source strategy mogący wygenerować nową autonomiczną akcję;
+    LUB
+* global research budget został wyczerpany.
+
+Jeżeli istnieje choć jeden poprawny nowy kierunek:
+
+NIE no_new_sources.
+
+Kontynuuj.
+
+WAŻNE: NIE ZWIĘKSZAJ BUDŻETU
+
+Pozostaw:
+
+* global research actions = 8;
+* attempts per slot = 3;
+* stagnation threshold = 2.
+
+Problemem nie jest teraz wielkość budżetu.
+
+Problemem jest wykorzystanie dostępnych akcji.
+
+NIE COFAJ SYNTHESIS GATE
+
+Zachowaj w całości:
+
+RESEARCH → EVIDENCE READY → SYNTHESIS → FINAL
+
+Nie przywracaj statycznego final.synthesis.
+
+research.continue pozostaje oddzielone od synthesis.
+
+ZACHOWAJ
+
+Nie osłabiaj:
+
+* ResearchState;
+* specification;
+* candidate_evidence;
+* Market-Bound Evidence;
+* ResearchActionTarget;
+* Targeted Query Enforcement;
+* Targeted Missing-Evidence Recovery;
+* Autonomous Barrier Recovery;
+* Synthesis Gate;
+* replay completion guard;
+* Goal ≠ Search Query;
+* DERIVED_OUTPUT;
+* Human Gateway.
+
+NIE RUSZAJ
+
+Nie zmieniaj:
+
+* Android/Local Agent;
+* Gmail;
+* Policy Engine;
+* UI;
+* OpenAI quota handling;
+* Model-to-Model Gateway;
+* Lessons/Self-Improvement;
+* globalnej architektury.
+
+RAPORT
+
+Po implementacji podaj:
+
+1. dokładnie gdzie powstawało no_new_sources;
+2. dlaczego wystąpiło w próbie 9 przy tylu MISSING slots;
+3. czy dotyczyło tylko bieżącego query/targetu;
+4. czy query dedup przyczyniał się do zatrzymania;
+5. czy URL/domain dedup przyczyniał się do zatrzymania;
+6. jak system teraz przechodzi do alternatywnego query;
+7. jak zmienia source strategy;
+8. jak przechodzi do następnego MISSING/PARTIAL requirement;
+9. jak obsługuje candidate prowadzącego do ślepej uliczki;
+10. kiedy dokładnie no_new_sources jest teraz terminalne;
+11. jak gwarantujesz, że istniejący nowy kierunek researchu ma pierwszeństwo przed no_new_sources;
+12. czy MISSING nadal ma pierwszeństwo przed PARTIAL;
+13. czy CONFIRMED nie jest niepotrzebnie badane;
+14. czy Synthesis Gate pozostał bez zmian;
+15. czy Market-Bound Evidence pozostało bez osłabienia;
+16. czy candidate_evidence pozostało bez osłabienia;
+17. czy budżety nadal wynoszą 8/3/2;
+18. jakie pliki zmieniłeś;
+19. potwierdzenie, że nie wykonywałeś testów funkcjonalnych;
+20. czy MY możemy wykonać realną próbę 10.
+
+Po raporcie STOP.
+
+KLUCZOWA ZASADA
+
+BRAK NOWEGO ŹRÓDŁA DLA JEDNEGO QUERY ≠ BRAK NOWYCH ŹRÓDEŁ DLA CELU.
+
+Agent ma autonomicznie zmieniać:
+
+REQUIREMENT
++
+QUERY STRATEGY
++
+SOURCE TYPE
++
+CANDIDATE, JEŚLI POTRZEBA
+
+zanim uzna cały research za wyczerpany.
