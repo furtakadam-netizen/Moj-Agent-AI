@@ -1,0 +1,253 @@
+Przeanalizuj obecny kod „Mój Agent AI” i wykorzystaj poniższe sprawdzone wzorce z istniejących systemów agentowych, ale NIE zmieniaj podstawowej filozofii naszego projektu.
+
+Podstawowy invariant pozostaje:
+
+PRIMARY AGENT
+→ sam posiada goal
+→ sam planuje
+→ sam wybiera capability
+→ sam ocenia wyniki
+→ sam podejmuje kolejną decyzję
+→ sam decyduje o completion.
+
+Human, external models, tools i przyszłe sub-systemy są CapabilityProviders.
+
+Nie mogą przejąć ownership celu.
+
+1. OpenHands — Execution/Workspace abstraction
+
+Wykorzystaj wzorzec rozdzielenia:
+
+Agent
+Tools
+Execution Environment
+Security
+
+Nie kopiuj OpenHands SDK.
+
+Sprawdź nasze istniejące:
+
+ExecutionRequest
+ExecutionResult
+Local Agent Bridge
+Action Gateway
+Persistent Runner
+
+i przygotuj je tak, aby później ten sam capability request mógł być wykonany przez:
+
+SERVER
+LOCAL_COMPUTER
+ANDROID
+REMOTE_RUNTIME
+
+bez zmiany logiki PRIMARY AGENT.
+
+Jeżeli obecne kontrakty już to umożliwiają — NIE implementuj duplikatu.
+
+2. Agent Zero — scoped durable memory
+
+Wykorzystaj koncepcję:
+
+memory scope
+save
+recall
+forget
+consolidation
+
+ale oprzyj ją na naszym istniejącym MemoryEntry.
+
+Docelowe scope:
+
+USER
+PROJECT
+TASK
+CAPABILITY
+LESSON
+
+Każda trwała pamięć musi zachowywać provenance.
+
+Nie zapisuj automatycznie całej historii działania.
+
+Oddziel:
+
+working context
+
+od:
+
+durable memory.
+
+3. Letta — Active Context Memory
+
+Nie wkładaj całej pamięci użytkownika do każdego promptu.
+
+Przygotuj koncepcję:
+
+Memory Router
+
+który dla aktualnego goal wybiera tylko potrzebne MemoryEntry.
+
+Schemat:
+
+GOAL
+→ memory.recall
+→ relevant memory subset
+→ PRIMARY AGENT context.
+
+Pamięć pozostaje własnością naszego systemu, a nie zewnętrznego modelu.
+
+4. MCP compatibility
+
+Nie przebudowuj projektu na MCP.
+
+Capability Registry pozostaje naszym systemem.
+
+Ale jego kontrakty projektuj tak, aby później można było stworzyć:
+
+McpCapabilityAdapter
+
+mapujący:
+
+MCP Tool
+→ CapabilityDefinition
+→ CapabilityProvider
+→ Action Gateway.
+
+PRIMARY AGENT musi dzięki temu w przyszłości móc korzystać z istniejącego ekosystemu MCP bez pisania osobnej integracji dla każdego narzędzia.
+
+Nie implementuj teraz całego klienta MCP.
+
+5. Model Gateway
+
+Kontynuuj wcześniej rozpoczęty:
+
+model.consult
+
+External model jest CapabilityProvider.
+
+Claude/GPT/Gemini/Grok/inny model:
+
+NIE posiada goal;
+NIE wykonuje głównych tools;
+NIE oznacza task COMPLETE.
+
+Dostaje ograniczone zadanie eksperckie.
+
+Wynik wraca do PRIMARY AGENT.
+
+6. Human Gateway
+
+Ujednolić filozoficznie z pozostałymi capabilities:
+
+human.observe
+human.authenticate
+human.physical_action
+
+Human jest wyjątkowym CapabilityProvider dla rzeczy, których system cyfrowy nie może wykonać.
+
+Przepływ:
+
+PRIMARY AGENT
+→ wykrywa brak capability
+→ Human Gateway
+→ człowiek wykonuje
+→ evidence/result
+→ PRIMARY AGENT odzyskuje sterowanie.
+
+Człowiek nie staje się plannerem.
+
+7. Lessons
+
+Wykorzystaj istniejący AgentLesson.
+
+Nie zapisuj „lekcji” tylko dlatego, że agent coś powiedział.
+
+Lesson może stać się durable dopiero po evidence, np.:
+
+failure
+→ correction
+→ successful verification
+→ AgentLesson.
+
+Przy podobnym przyszłym zadaniu Memory Router może ją przywołać.
+
+To ma ograniczać ponowne popełnianie tych samych błędów.
+
+8. Czego NIE przejmujemy
+
+Nie implementuj:
+
+CrewAI-style crews
+swarm
+autonomicznych podagentów
+głosowania agentów
+hierarchii agentów
+frameworka multi-agent
+drugiego głównego agenta.
+
+Możemy później używać innych agentów jako capabilities, ale PRIMARY AGENT pozostaje jedynym właścicielem decyzji.
+
+9. Najważniejsza zasada implementacji
+
+Przed napisaniem czegokolwiek:
+
+SPRAWDŹ, CZY OBECNY KOD JUŻ REALIZUJE DANY WZORZEC.
+
+Jeżeli TAK:
+reuse.
+
+Jeżeli CZĘŚCIOWO:
+minimal extension.
+
+Jeżeli NIE:
+dopiero wtedy dodaj foundation.
+
+Nie wykonuj dużego refactoru tylko po to, żeby nazwy klas wyglądały jak w innych projektach.
+
+Nie kopiuj kodu innych projektów.
+
+Przenosimy WZORCE ARCHITEKTONICZNE, nie ich implementacje.
+
+10. Priorytet
+
+Nie implementuj wszystkiego jednocześnie.
+
+Najpierw oceń obecny kod względem:
+
+A. Model Gateway
+B. Capability Router
+C. Unified Execution Contract
+D. Scoped Memory
+E. Memory Router
+F. Lessons
+G. MCP Adapter readiness
+H. Human-as-Capability
+
+Dla każdego podaj:
+
+EXISTS
+PARTIAL
+MISSING
+
+oraz konkretne istniejące pliki.
+
+Następnie wybierz TYLKO JEDEN najmniejszy element, który daje PRIMARY AGENT największą nową realną możliwość.
+
+Zaimplementuj tylko ten element.
+
+Nie uruchamiaj pełnego suite.
+Nie rób live-web research.
+Nie dodawaj ciężkich frameworków.
+
+RAPORT
+
+Podaj:
+
+1. tabelę A–H: EXISTS/PARTIAL/MISSING;
+2. co wykorzystaliśmy z istniejącego kodu;
+3. co zostało dodane;
+4. zmienione pliki;
+5. jaką NOWĄ realną możliwość otrzymał PRIMARY AGENT;
+6. czego świadomie nie zaimplementowano;
+7. najmniejszy następny krok.
+
+Po raporcie STOP.
