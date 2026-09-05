@@ -568,6 +568,177 @@ test("initial research actions preserve the subject and reject irrelevant fetche
   }
 });
 
+test("partial research fetches ranked navigation sources after repeated searches", async () => {
+  const key = `partial-navigation-source-${randomUUID()}`;
+  planKeys.push(key);
+  const request =
+    "Sprawdź i wybierz konkretną ofertę Samsung Galaxy S26 Ultra 512 GB: cena i dostępność w Holandii.";
+  const originalFetch = globalThis.fetch;
+  const searchQueries: string[] = [];
+  const executedFetchUrls: string[] = [];
+  const sources = [
+    {
+      title: "Samsung Galaxy S26 Ultra category listing Netherlands",
+      url: "https://www.samsung.com/nl/smartphones/",
+      snippet:
+        "Samsung Galaxy S26 Ultra category listing for Netherlands, price and availability information.",
+    },
+    {
+      title: "Samsung Galaxy S26 Ultra 512 GB official product page",
+      url: "https://www.samsung.com/nl/smartphones/galaxy-s26-ultra/buy/",
+      snippet:
+        "Samsung Galaxy S26 Ultra 512 GB official Samsung Netherlands product page, price and availability.",
+    },
+    {
+      title: "Samsung Galaxy S26 Ultra 512 GB MediaMarkt product",
+      url: "https://www.mediamarkt.nl/product/samsung-galaxy-s26-ultra-512-gb.html",
+      snippet:
+        "Samsung Galaxy S26 Ultra 512 GB MediaMarkt Netherlands product page, price and availability.",
+    },
+    {
+      title: "Samsung Galaxy S26 Ultra Wikipedia",
+      url: "https://en.wikipedia.org/wiki/Samsung_Galaxy_S26",
+      snippet:
+        "Samsung Galaxy S26 Ultra Netherlands overview, price and availability background.",
+    },
+  ];
+  const queries = [
+    "Samsung Galaxy S26 Ultra 512 GB price availability Netherlands",
+    "Samsung Galaxy S26 Ultra 512 GB official product price availability Netherlands",
+    "Samsung Galaxy S26 Ultra 512 GB buy price availability Netherlands",
+  ];
+
+  globalThis.fetch = async (input, init) => {
+    const url =
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url;
+    if (url.includes("bing.com/search")) {
+      const query = new URL(url).searchParams.get("q") ?? "";
+      searchQueries.push(query);
+      const xml = [
+        "<rss><channel>",
+        ...sources.map(
+          (source) =>
+            `<item><title>${source.title}</title><link>${source.url}</link><description>${source.snippet}</description></item>`,
+        ),
+        "</channel></rss>",
+      ].join("");
+      return new Response(xml, {
+        status: 200,
+        headers: { "content-type": "application/rss+xml" },
+      });
+    }
+    if (url === sources[1]?.url) {
+      executedFetchUrls.push(url);
+      return new Response(
+        "<html><head><title>Samsung Galaxy S26 Ultra 512 GB official product page</title></head>" +
+          "<body>Samsung Galaxy S26 Ultra 512 GB official Samsung Netherlands product navigation page.</body></html>",
+        { status: 200, headers: { "content-type": "text/html" } },
+      );
+    }
+    if (url === sources[2]?.url) {
+      executedFetchUrls.push(url);
+      return new Response(
+        "<html><head><title>Samsung Galaxy S26 Ultra 512 GB MediaMarkt product</title></head>" +
+          "<body>Samsung Galaxy S26 Ultra 512 GB MediaMarkt Netherlands product page. Price €1,499. In stock and available to order.</body></html>",
+        { status: 200, headers: { "content-type": "text/html" } },
+      );
+    }
+    if (url === sources[0]?.url || url === sources[3]?.url) {
+      throw new Error(`Unexpected weak-source fetch: ${url}`);
+    }
+    return originalFetch(input, init);
+  };
+
+  setModelDecisionProviderForTests((context) => {
+    const searches = context.stepResults.filter(
+      (step) => step.toolName === "web.search",
+    );
+    const fetches = context.stepResults.filter(
+      (step) => step.toolName === "web.fetch",
+    );
+    if (searches.length < queries.length) {
+      return {
+        decision: "tool_call",
+        tool: "web.search",
+        input: { query: queries[searches.length], maxResults: 8 },
+        reason: "Testuje deduplikację powtarzających się wyników search.",
+        next: "continue",
+      };
+    }
+    if (fetches.length < 2) {
+      return {
+        decision: "final",
+        response: "Wymuś deterministyczne przejście search do fetch.",
+        reason: "Testuje ranking navigation sources po częściowym researchu.",
+        next: "stop",
+      };
+    }
+    return {
+      decision: "human_required",
+      kind: "HUMAN_APPROVAL",
+      request: "Potwierdź zakończenie testu przejścia SEARCH → FETCH.",
+      reason: "Test potwierdził ranking i deduplikację źródeł.",
+      next: "wait",
+    };
+  });
+
+  try {
+    const result = await createTaskPlan({
+      message: request,
+      memory,
+      idempotencyKey: key,
+    });
+    for (let sequence = 1; sequence <= 8; sequence += 1) {
+      actionKeys.push(`plan:${result.planId}:decision:${sequence}`);
+    }
+    for (const step of result.steps) {
+      actionKeys.push(`plan:${result.planId}:step:${step.id}`);
+    }
+
+    assert.equal(result.status, "WAITING_HUMAN", JSON.stringify(result.failureInfo));
+    assert.equal(searchQueries.length, 3);
+    assert.deepEqual(executedFetchUrls, [sources[1]?.url, sources[2]?.url]);
+
+    const researchSteps = result.steps.filter(
+      (step) => step.toolName === "web.search" || step.toolName === "web.fetch",
+    );
+    const searchOnly = researchSteps.filter((step) => step.toolName === "web.search");
+    const searchState = evaluateResearchState({
+      originalRequest: request,
+      plan: [],
+      memory,
+      stepResults: searchOnly.map((step) => ({
+        sequence: step.sequence,
+        toolName: step.toolName,
+        result: step.result,
+        input: undefined,
+      })),
+    });
+    assert.equal(searchState.totalActions, 3);
+    assert.equal(searchState.stagnationCounter, 2);
+    assert.equal(searchState.stopReason, "stagnation");
+    assert.equal(searchState.slots.every((slot) => slot.status === "PARTIAL"), true);
+
+    const searchedUrls = searchOnly.flatMap((step) => {
+      const result = step.result as { results?: Array<{ url?: string }> };
+      return (result.results ?? [])
+        .map((item) => item.url)
+        .filter((url): url is string => typeof url === "string");
+    });
+    assert.equal(new Set(searchedUrls).size, sources.length);
+    assert.equal(
+      researchSteps.filter((step) => step.toolName === "web.fetch").length,
+      2,
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("research returns a tool-only partial result when final synthesis quota is exhausted", async () => {
   const key = `web-partial-${randomUUID()}`;
   planKeys.push(key);

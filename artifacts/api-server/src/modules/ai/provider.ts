@@ -570,6 +570,26 @@ const fetchedText = (value: unknown): string => {
   return typeof record?.text === "string" ? record.text : "";
 };
 
+const canonicalSourceUrl = (value: string): string => {
+  try {
+    const url = new URL(value);
+    url.hash = "";
+    for (const key of [...url.searchParams.keys()]) {
+      if (
+        key.toLocaleLowerCase("en-US").startsWith("utm_") ||
+        ["gclid", "fbclid", "ref", "source"].includes(key.toLocaleLowerCase("en-US"))
+      ) {
+        url.searchParams.delete(key);
+      }
+    }
+    url.searchParams.sort();
+    if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, "");
+    return url.toString();
+  } catch {
+    return value;
+  }
+};
+
 const webSearchResults = (
   step: ModelDecisionContext["stepResults"][number],
 ): Record<string, unknown>[] => {
@@ -596,7 +616,8 @@ const uniqueFetchedUrls = (
     steps
       .filter((step) => step.toolName === "web.fetch")
       .map((step) => asResultRecord(step.result)?.url)
-      .filter((url): url is string => typeof url === "string"),
+      .filter((url): url is string => typeof url === "string")
+      .map((url) => canonicalSourceUrl(url)),
   );
 
 const searchQuery = (
@@ -1213,6 +1234,16 @@ const availableResearchSlots = (
         researchSlotPriority(left.status) - researchSlotPriority(right.status),
     );
 
+const fetchableResearchSlots = (
+  state: ResearchStateSummary,
+): ResearchSlotState[] =>
+  state.slots
+    .filter((slot) => slot.status !== "CONFIRMED")
+    .sort(
+      (left, right) =>
+        researchSlotPriority(left.status) - researchSlotPriority(right.status),
+    );
+
 const nextResearchQueryForAnySlot = (
   context: ModelDecisionContext,
   state: ResearchStateSummary,
@@ -1246,6 +1277,37 @@ const urlDomain = (url: string): string => {
   }
 };
 
+const sourceMatchesNavigationSubject = (
+  sourceText: string,
+  target: ResearchActionTarget,
+  subject: ResearchSubject,
+): boolean =>
+  sourceMatchesSubject(sourceText, target.candidate) ||
+  sourceMatchesSubject(sourceText, subject.familyAnchor) ||
+  sourceMatchesSubject(sourceText, subject.anchor);
+
+const navigationSourceRank = (url: string, sourceText: string): number => {
+  const domain = urlDomain(url);
+  const lowValue = /\b(category|categories|listing|listings|homepage|home|redirect|search results|all smartphones)\b/i.test(
+    sourceText,
+  );
+  const wikipedia = domain.includes("wikipedia.");
+  const storeFinder = /\b(store[-\s]?finder|find[-\s]?a[-\s]?store|account|login)\b/i.test(
+    `${url} ${sourceText}`,
+  );
+  const concreteProduct = PRODUCT_MODEL_PATTERN.test(sourceText) && !lowValue;
+  const officialProduct =
+    (domain === "samsung.com" || domain.endsWith(".samsung.com")) &&
+    (concreteProduct || /\b(buy|product|shop|store)\b/i.test(`${url} ${sourceText}`));
+
+  if (concreteProduct && officialProduct) return 500;
+  if (concreteProduct && !wikipedia && !storeFinder) return 400;
+  if (lowValue) return 300;
+  if (officialProduct) return 250;
+  if (wikipedia || storeFinder) return 50;
+  return 150;
+};
+
 const nextUnfetchedWebSource = (
   context: ModelDecisionContext,
   slot: ResearchSlotState,
@@ -1263,7 +1325,6 @@ const nextUnfetchedWebSource = (
   const currentState = evaluateResearchState(context);
   const target = researchActionTarget(context, definition);
   const subject = researchSubject(context);
-  const sourceAnchor = target.candidate ?? subject.familyAnchor ?? subject.anchor;
   const fetchedSourceKinds = new Set(
     context.stepResults
       .filter((step) => step.toolName === "web.fetch")
@@ -1283,7 +1344,7 @@ const nextUnfetchedWebSource = (
     .map((result) => {
       const url = typeof result.url === "string" ? result.url : "";
       const sourceText = resultText(result);
-      const subjectMatch = sourceMatchesSubject(sourceText, sourceAnchor);
+      const subjectMatch = sourceMatchesNavigationSubject(sourceText, target, subject);
       const lowValue =
         /\b(category|categories|listing|listings|homepage|home|redirect|search results|all smartphones)\b/i.test(
           sourceText,
@@ -1301,15 +1362,8 @@ const nextUnfetchedWebSource = (
           market.key !== target.market?.key &&
           market.evidencePattern.test(sourceText),
       );
-      const requirementMatch =
-        slot.id === "sources" ||
-        (target.intent === "pricing"
-          ? PRICE_EVIDENCE_PATTERN.test(sourceText)
-          : target.intent === "availability"
-            ? AVAILABILITY_EVIDENCE_PATTERN.test(sourceText)
-            : target.intent === "candidate_evidence"
-              ? PRODUCT_MODEL_PATTERN.test(sourceText)
-              : slotMatchesEvidence(definition, sourceText));
+      const evidenceMatch =
+        slot.id === "sources" || slotMatchesEvidence(definition, sourceText);
       const usefulForOtherMissingSlot = currentState.slots.some(
         (otherSlot) => {
           if (
@@ -1334,22 +1388,35 @@ const nextUnfetchedWebSource = (
           )
         : true;
       const score =
-        (marketBinding ? 8 : otherMarketBinding ? -3 : 1) +
-        (requirementMatch ? 4 : 0) +
-        (usefulForOtherMissingSlot ? 2 : 0) +
-        (candidateMatch ? 3 : 0) +
+        navigationSourceRank(url, sourceText) * 100 +
+        (marketBinding ? 40 : otherMarketBinding ? -30 : 0) +
+        (evidenceMatch ? 20 : 0) +
+        (usefulForOtherMissingSlot ? 10 : 0) +
+        (candidateMatch ? 15 : 0) +
         (fetchedDomains.has(urlDomain(url)) ? 0 : 1) -
-        (sourceKind === "low-value" && fetchedSourceKinds.has(sourceKind) ? 4 : 0);
+        (sourceKind === "low-value" && fetchedSourceKinds.has(sourceKind) ? 40 : 0);
       return { url, score, subjectMatch };
     })
     .filter(
       (candidate) =>
         candidate.url.startsWith("http") &&
         candidate.subjectMatch &&
-        !fetched.has(candidate.url),
+        !fetched.has(canonicalSourceUrl(candidate.url)),
     )
     .sort((left, right) => right.score - left.score);
   return candidates[0]?.url;
+};
+
+export const nextAutonomousResearchFetchUrl = (
+  context: ModelDecisionContext,
+): string | undefined => {
+  const state = evaluateResearchState(context);
+  if (state.totalActions >= MAX_RESEARCH_ACTIONS) return undefined;
+  for (const slot of fetchableResearchSlots(state)) {
+    const source = nextUnfetchedWebSource(context, slot);
+    if (source) return source;
+  }
+  return undefined;
 };
 
 const validateResearchSearchQuery = (
@@ -1380,32 +1447,26 @@ const validateResearchFetchUrl = (
   const source = context.stepResults
     .filter((step) => step.toolName === "web.search")
     .flatMap(webSearchResults)
-    .find((result) => result.url === url);
+    .find(
+      (result) =>
+        typeof result.url === "string" &&
+        canonicalSourceUrl(result.url) === canonicalSourceUrl(url),
+    );
   if (!source) return false;
   const sourceText = resultText(source);
   const subject = researchSubject(context);
   const state = evaluateResearchState(context);
-  return availableResearchSlots(state).some((slot) => {
+  return fetchableResearchSlots(state).some((slot) => {
     const definition = allResearchDefinitions().find(
       (candidate) => candidate.id === slot.id,
     );
     if (!definition) return false;
     const target = researchActionTarget(context, definition);
-    const subjectAnchor = target.candidate ?? subject.familyAnchor ?? subject.anchor;
-    if (!sourceMatchesSubject(sourceText, subjectAnchor)) return false;
+    if (!sourceMatchesNavigationSubject(sourceText, target, subject)) return false;
     if (target.market && !target.market.evidencePattern.test(sourceText)) {
       return false;
     }
-    return (
-      slot.id === "sources" ||
-      (target.intent === "pricing"
-        ? PRICE_EVIDENCE_PATTERN.test(sourceText)
-        : target.intent === "availability"
-          ? AVAILABILITY_EVIDENCE_PATTERN.test(sourceText)
-          : target.intent === "candidate_evidence"
-            ? PRODUCT_MODEL_PATTERN.test(sourceText)
-            : slotMatchesEvidence(definition, sourceText))
-    );
+    return true;
   });
 };
 
@@ -1482,22 +1543,9 @@ const deterministicDecision = (
   }
   if (isWebResearchRequest(context.originalRequest)) {
     const state = evaluateResearchState(context);
-    const latestSearch = webSearchSteps.at(-1);
-    const latestFetch = webFetchSteps.at(-1);
-    const latestSearchNeedsFetch =
-      Boolean(latestSearch) &&
-      (!latestFetch || latestSearch!.sequence > latestFetch.sequence);
-    const slots = availableResearchSlots(state);
-    const sourceSelection = slots
-      .map((candidateSlot) => ({
-        slot: candidateSlot,
-        source: nextUnfetchedWebSource(context, candidateSlot),
-      }))
-      .find((candidate) => Boolean(candidate.source));
-    const source = sourceSelection?.source;
+    const source = nextAutonomousResearchFetchUrl(context);
     if (
       source &&
-      latestSearchNeedsFetch &&
       state.totalActions < MAX_RESEARCH_ACTIONS
     ) {
       return {

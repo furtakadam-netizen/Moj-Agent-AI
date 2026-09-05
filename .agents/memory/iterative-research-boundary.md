@@ -63,6 +63,12 @@ Market-specific confirmation musi wynikać z fetched source evidence (URL/tytuł
 
 **How to apply:** Waliduj target query przed wykonaniem, ale podczas confirmation sprawdzaj market binding wyłącznie w provenance źródła. Ranking URL-i powinien karać powtarzalne low-value category/listing/redirect sources.
 
+Osiągnięcie limitu prób slotu przez powtarzające się search nie może blokować fetchu już znalezionego, relevant i jeszcze niepobranego źródła.
+
+**Why:** Próba może zużyć trzy próby slotu na identyczne wyniki, mimo że w tych wynikach istnieje konkretna strona produktu. Limit ma ograniczać kolejne query, nie autonomiczne wydobycie evidence z istniejącego źródła.
+
+**How to apply:** Trzymaj osobną pulę nierozwiązanych slotów do source selection, deduplikuj URL-e kanonicznie, preferuj fetch przed kolejnym search i pozwól continuation przejść mimo stagnation, jeśli istnieje relevant + unfetched source.
+
 Research potrzebuje wewnętrznego continuation step, ale `final.synthesis` wolno utworzyć i wykonać dopiero po `ResearchState = complete`; stary zapisany synthesis step trzeba odroczyć do tego samego gate.
 
 **Why:** Statyczna synteza po pierwszym searchu mieszała fazę decyzji narzędziowej z finalizacją i pozwalała replayowi wyglądać jak przedwczesne zakończenie researchu.

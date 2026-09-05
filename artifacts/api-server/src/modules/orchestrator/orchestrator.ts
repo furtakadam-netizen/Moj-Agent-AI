@@ -58,6 +58,7 @@ import {
   canSynthesizeResearch,
   evaluateResearchState,
   getOpenAIProviderErrorMetadata,
+  nextAutonomousResearchFetchUrl,
   nextAutonomousResearchQuery,
 } from "../ai/provider";
 import { WebAccessError } from "../web/provider";
@@ -742,7 +743,10 @@ export async function runTaskPlan(
         if (
           researchState &&
           (researchState.stopReason === null ||
-            researchState.stopReason === "complete")
+            researchState.stopReason === "complete" ||
+            nextAutonomousResearchFetchUrl(
+              decisionContext(plan, steps, reviewDecision),
+            ))
         ) {
           await appendToolStep(
             plan.id,
