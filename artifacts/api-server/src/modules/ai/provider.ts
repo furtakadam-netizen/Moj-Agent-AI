@@ -1617,11 +1617,14 @@ const enforceResearchCoverage = (
   context: ModelDecisionContext,
   generated: GeneratedModelDecision,
 ): GeneratedModelDecision => {
-  if (!isWebResearchRequest(context.originalRequest)) {
-    return generated;
-  }
   if (generated.decision.decision === "tool_call") {
     const input = generated.decision.input;
+    const isResearchTool =
+      generated.decision.tool === "web.search" ||
+      generated.decision.tool === "web.fetch";
+    if (!isResearchTool && !isWebResearchRequest(context.originalRequest)) {
+      return generated;
+    }
     const isValid =
       generated.decision.tool === "web.search"
         ? typeof input.query === "string" &&
@@ -1667,13 +1670,13 @@ const fallbackDecision = (
   cause: string,
 ): GeneratedModelDecision => {
   const decision = deterministicDecision(context);
-  return {
+  return enforceResearchCoverage(context, {
     decision: {
       ...decision,
       reason: `${decision.reason} Fallback providera: ${cause}.`,
     },
     source: "fallback",
-  };
+  });
 };
 
 let decisionOverride:

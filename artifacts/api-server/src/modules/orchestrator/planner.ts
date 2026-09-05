@@ -36,13 +36,14 @@ export function toWebSearchQuery(request: string): string {
 }
 
 export function isWebResearchRequest(request: string): boolean {
+  const normalizedRequest = request.normalize("NFD").replace(/\p{M}/gu, "");
   const asksToResearch =
-    /\b(znajd\w*|znalezien\w*|wyszuk\w*|sprawdz\w*|porówn\w*|research|find|search|compare|look up)\b/i.test(
-      request,
+    /\b(znajd\w*|znalezien\w*|wyszuk\w*|sprawdz\w*|porown\w*|research|find|search|compare|look up)\b/i.test(
+      normalizedRequest,
     );
   const needsCurrentSources =
     /\b(aktual\w*|obecn\w*|teraz|dzisiaj|online|internet\w*|cen\w*|dostęp\w*|ofert\w*|źródł\w*|produkt\w*|model\w*|research|current|today|now|latest|price\w*|availab\w*|source\w*)\b/i.test(
-      request,
+      normalizedRequest,
     );
   return asksToResearch && needsCurrentSources;
 }

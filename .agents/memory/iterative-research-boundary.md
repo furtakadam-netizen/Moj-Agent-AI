@@ -81,6 +81,12 @@ Każde research query musi zachować subject anchor po normalizacji, a nowy URL 
 
 **How to apply:** Umieszczaj candidate/family anchor przed requirement i strategią, waliduj gotowe query po normalizacji i przed fetch sprawdzaj title/URL/snippet względem anchoru; odrzucone akcje nie zużywają budżetu ani stagnation.
 
+Każdy fallback decyzji modelu, także po błędzie quota/providera, musi ponownie przejść przez ten sam research action guard co odpowiedź modelu.
+
+**Why:** Fallback providerowy może być uruchomiony bez ścieżki parsowania odpowiedzi modelu; pominięcie guarda pozwala surowemu planner/model input wykonać niezweryfikowany search albo fetch.
+
+**How to apply:** Nakładaj `validateFinalResearchQuery` i source relevance przed każdym `web.search`/`web.fetch`, niezależnie od źródła decyzji (`model`, `fallback`, replay); rozpoznawanie researchu musi tolerować diakrytykę celu.
+
 Stare persisted `final.synthesis` przed gate musi być neutralizowane do `research.continue`, a nie tylko pomijane.
 
 **Why:** Sam status `SKIPPED` pozostawia syntezę widoczną w lifecycle i pozwala UI pokazać `search → synthesis → research`, mimo że evidence jest nadal niepełne.

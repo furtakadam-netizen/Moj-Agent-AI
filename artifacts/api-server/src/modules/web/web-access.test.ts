@@ -417,6 +417,157 @@ test("real Samsung research compacts the request and avoids access pages", async
   assert.match(`${fetched.title} ${fetched.text}`, /samsung|galaxy/i);
 });
 
+test("initial research actions preserve the subject and reject irrelevant fetches", async () => {
+  const key = `subject-bound-initial-research-${randomUUID()}`;
+  planKeys.push(key);
+  const request =
+    "Sprawdź aktualną cenę Samsung Galaxy S26 Ultra 512 GB w oficjalnym sklepie Samsung w Holandii.";
+  const draft = createPlanDraft(request, memory);
+  assert.equal(draft.steps[0]?.toolName, "web.search");
+
+  const originalFetch = globalThis.fetch;
+  const executedFetchUrls: string[] = [];
+  const observedSearchQueries: string[] = [];
+  globalThis.fetch = async (input, init) => {
+    const url =
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.href
+          : input.url;
+    if (url.endsWith("/chat/completions")) {
+      return new Response(
+        JSON.stringify({
+          choices: [{ message: { content: "Zebrane dane są gotowe." } }],
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    }
+    if (url.startsWith("https://www.bing.com/search")) {
+      const query = new URL(url).searchParams.get("q") ?? "";
+      observedSearchQueries.push(query);
+      return new Response(
+        [
+          "<rss><channel>",
+          "<item><title>Niepowiązany wynik</title>",
+          "<link>https://biomaze.ir/</link>",
+          "<description>Iranian courses and exams</description></item>",
+          "<item><title>Samsung Galaxy S26 Ultra 512 GB Netherlands</title>",
+          "<link>https://www.samsung.com/nl/smartphones/galaxy-s26-ultra/buy/</link>",
+          "<description>Samsung Galaxy S26 Ultra 512 GB price €1,499 in stock in Netherlands.</description></item>",
+          "</channel></rss>",
+        ].join(""),
+        { status: 200, headers: { "content-type": "application/rss+xml" } },
+      );
+    }
+    if (url === "https://www.samsung.com/nl/smartphones/galaxy-s26-ultra/buy/") {
+      executedFetchUrls.push(url);
+      return new Response(
+        "<html><head><title>Samsung Galaxy S26 Ultra 512 GB</title></head><body>" +
+          "Samsung Galaxy S26 Ultra 512 GB Netherlands price €1,499 in stock and available to buy." +
+          "</body></html>",
+        { status: 200, headers: { "content-type": "text/html" } },
+      );
+    }
+    if (url === "https://biomaze.ir/") {
+      executedFetchUrls.push(url);
+      throw new Error("Irrelevant source must not be fetched");
+    }
+    return originalFetch(input, init);
+  };
+
+  setModelDecisionProviderForTests((context) => {
+    const searchStep = context.stepResults.find(
+      (step) => step.toolName === "web.search",
+    );
+    const fetchStep = context.stepResults.find(
+      (step) => step.toolName === "web.fetch",
+    );
+    if (!searchStep) {
+      return {
+        decision: "tool_call",
+        tool: "web.search",
+        input: { query: "specific official source", maxResults: 8 },
+        reason: "Testuje walidację początkowego query.",
+        next: "continue",
+      };
+    }
+    if (!fetchStep) {
+      return {
+        decision: "tool_call",
+        tool: "web.fetch",
+        input: { url: "https://biomaze.ir/" },
+        reason: "Testuje odrzucenie niepowiązanego wyniku.",
+        next: "continue",
+      };
+    }
+    return {
+      decision: "human_required",
+      kind: "HUMAN_APPROVAL",
+      request: "Potwierdź zakończenie deterministycznego testu subject binding.",
+      reason: "Weryfikacja subject binding zakończona.",
+      next: "wait",
+    };
+  });
+
+  try {
+    const result = await createTaskPlan({
+      message: request,
+      memory,
+      idempotencyKey: key,
+    });
+    assert.equal(result.status, "WAITING_HUMAN", JSON.stringify(result.failureInfo));
+    assert.equal(observedSearchQueries.length, 1);
+    assert.match(observedSearchQueries[0] ?? "", /Samsung/i);
+    assert.match(observedSearchQueries[0] ?? "", /Galaxy/i);
+    assert.match(observedSearchQueries[0] ?? "", /S26/i);
+    assert.match(observedSearchQueries[0] ?? "", /price/i);
+    assert.match(observedSearchQueries[0] ?? "", /Netherlands/i);
+    assert.deepEqual(executedFetchUrls, [
+      "https://www.samsung.com/nl/smartphones/galaxy-s26-ultra/buy/",
+    ]);
+    assert.equal(
+      result.steps.some(
+        (step) =>
+          step.toolName === "web.fetch" &&
+          typeof step.result === "object" &&
+          step.result !== null &&
+          (step.result as { url?: string }).url ===
+            "https://biomaze.ir/",
+      ),
+      false,
+    );
+    const researchSteps = result.steps.filter(
+      (step) => step.toolName === "web.search" || step.toolName === "web.fetch",
+    );
+    assert.equal(researchSteps.length, 2);
+    assert.equal(
+      researchSteps.every((step) => step.status === "COMPLETED"),
+      true,
+    );
+    const researchState = evaluateResearchState({
+      originalRequest: request,
+      plan: [],
+      memory,
+      stepResults: researchSteps.map((step) => ({
+        sequence: step.sequence,
+        toolName: step.toolName,
+        result: step.result,
+        input: undefined,
+      })),
+    });
+    assert.equal(researchState.stopReason, "complete");
+    assert.equal(researchState.totalActions, 2);
+    assert.equal(researchState.stagnationCounter, 0);
+    assert.equal(
+      researchState.slots.every((slot) => slot.attempts === 2),
+      true,
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("research returns a tool-only partial result when final synthesis quota is exhausted", async () => {
   const key = `web-partial-${randomUUID()}`;
   planKeys.push(key);
