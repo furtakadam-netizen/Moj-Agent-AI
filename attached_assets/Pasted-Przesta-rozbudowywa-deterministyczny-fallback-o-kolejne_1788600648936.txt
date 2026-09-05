@@ -1,0 +1,279 @@
+Przestań rozbudowywać deterministyczny fallback o kolejne heurystyki semantyczne.
+
+Obecne testy Samsunga pokazały granicę tego podejścia:
+
+* €400 może oznaczać rabat, a nie cenę;
+* Kopen nie musi oznaczać dostępności konkretnego wariantu;
+* znaczenie evidence zależy od kontekstu strony i języka.
+
+Tego typu interpretację powinien wykonywać działający model, a kod deterministyczny ma pilnować kontraktu, bezpieczeństwa, provenance i completion.
+
+CEL
+
+Wykorzystaj istniejący:
+
+ExternalModelProvider
+
+i przygotuj minimalny działający fundament:
+
+Model-to-Model Gateway
+
+Przepływ:
+
+PRIMARY AGENT
+→ model.consult
+→ ExternalModelProvider
+→ EXTERNAL MODEL
+→ structured result
+→ walidacja
+→ PRIMARY AGENT
+
+Główny agent zachowuje pełną kontrolę nad celem i decyzją.
+
+External model jest ekspertem/narzędziem, nie drugim głównym agentem.
+
+1. Model Gateway
+
+Dodaj minimalny ModelGateway.
+
+Powinien obsługiwać na tym etapie tylko:
+
+model.consult
+
+Nie implementuj jeszcze:
+
+* model.compare;
+* model.critic;
+* subagentów;
+* głosowania modeli;
+* autonomicznych zespołów agentów.
+
+Gateway powinien przyjmować:
+
+* task;
+* context;
+* oczekiwany schema/response contract;
+* opcjonalne evidence;
+* budget/timeout.
+
+I zwracać ustrukturyzowany wynik.
+
+2. Provider
+
+Najpierw sprawdź istniejącą implementację providerów i ExternalModelProvider.
+
+Nie duplikuj istniejącego kodu.
+
+Jeżeli istniejący provider modelowy można zaadaptować do ExternalModelProvider, użyj adaptera zamiast pisać drugi system wywołań modeli.
+
+Architektura ma umożliwiać później podłączenie:
+
+* OpenAI;
+* Claude;
+* Gemini;
+* Grok;
+* innych modeli/API;
+
+bez zmiany orchestratora.
+
+Nie integruj teraz wszystkich tych providerów.
+
+Wystarczy jeden provider korzystający z już dostępnej konfiguracji/API, jeśli rzeczywiście może wykonać request.
+
+Jeżeli obecny provider OpenAI nadal zwraca credit_balance_exhausted, nie obchodź tego heurystykami i nie udawaj działającego modelu.
+
+Zwróć jawnie:
+
+MODEL_UNAVAILABLE
+
+Gateway musi wtedy failować kontrolowanie.
+
+3. Evidence Interpreter
+
+Dodaj pierwszy rzeczywisty use-case dla:
+
+model.consult
+
+Nazwij go np.:
+
+EvidenceInterpreter
+
+Jego zadaniem jest semantyczna interpretacja już pobranego evidence.
+
+Nie wykonuje:
+
+* web.search;
+* web.fetch;
+* innych tool calls;
+* finalizacji całego zadania.
+
+Dostaje:
+
+* requested candidate;
+* requested variant;
+* requested market;
+* requirement;
+* source URL;
+* pobrany fragment strony.
+
+I zwraca structured result w rodzaju:
+
+{
+  "price": {
+    "status": "CONFIRMED | PARTIAL | MISSING",
+    "value": "... | null",
+    "reason": "...",
+    "evidenceQuote": "..."
+  },
+  "availability": {
+    "status": "CONFIRMED | PARTIAL | MISSING",
+    "value": "... | null",
+    "reason": "...",
+    "evidenceQuote": "..."
+  }
+}
+
+Schema ma być walidowana.
+
+Nie przyjmuj dowolnego tekstu modelu jako prawdy.
+
+4. Podział odpowiedzialności
+
+MODEL interpretuje semantykę:
+
+* czy €400 jest ceną czy rabatem;
+* czy „Kopen” rzeczywiście potwierdza availability;
+* czy negatywny komunikat dotyczy konkretnego wariantu;
+* znaczenie tekstu w różnych językach.
+
+KOD determinuje:
+
+* requested candidate;
+* requested market;
+* source provenance;
+* source constraints;
+* Policy;
+* Action Gateway;
+* Persistent Runner;
+* budżety;
+* Evidence lifecycle;
+* Completion/Synthesis Gate;
+* walidację structured output.
+
+Nie przenoś tych twardych invariantów do promptu LLM.
+
+5. External model jest UNTRUSTED
+
+Wynik model.consult traktuj jak niezaufany tool result.
+
+External model NIE MOŻE:
+
+* zmienić goal;
+* zmienić requested candidate;
+* zmienić market;
+* wykonywać głównych tools;
+* oznaczyć całego zadania jako COMPLETE;
+* ominąć Policy Engine;
+* samodzielnie finalizować odpowiedzi użytkownikowi.
+
+Może jedynie zwrócić analizę w dozwolonym schemacie.
+
+6. Deterministic fallback
+
+Nie usuwaj obecnego fallbacku.
+
+Ale zmień jego rolę:
+
+model available
+→ semantyczna interpretacja przez model
+
+model unavailable
+→ konserwatywny deterministic fallback
+
+Fallback ma preferować:
+
+PARTIAL / MISSING
+
+zamiast zgadywania.
+
+Nie dodawaj teraz kolejnych słowników typu:
+
+korting
+cashback
+inruil
+itd.
+
+Jeżeli istniejące reguły już są — zostaw je.
+
+Nie rozbudowuj ich.
+
+7. Capability Registry
+
+Jeżeli można to zrobić bez przebudowy runtime, zarejestruj:
+
+model.consult
+
+jako capability.
+
+Nie podłączaj jeszcze całego Capability Routera do orchestratora.
+
+Nie wykonuj dużego refactoru.
+
+8. Focused test
+
+Nie używaj live web.
+
+Użyj kontrolowanego evidence:
+
+Samsung Galaxy S26 Ultra
+512 GB
+Ontvang tijdelijk tot €400 voordeel
+Combinatie niet beschikbaar
+Purchase Option
+Kopen
+
+Sprawdź tylko kontrakt:
+
+* EvidenceInterpreter wysyła evidence przez ModelGateway;
+* wynik musi przejść schema validation;
+* external model nie może zmienić candidate/market;
+* invalid output jest odrzucany;
+* MODEL_UNAVAILABLE prowadzi do konserwatywnego fallbacku;
+* brak modelu nie powoduje fałszywego CONFIRMED.
+
+Nie testuj, czy konkretny LLM „zna poprawną odpowiedź”.
+
+Testuj architekturę i kontrakt.
+
+9. NIE RÓB
+
+Nie:
+
+* przebudowuj całego research engine;
+* zmieniaj Search → Fetch;
+* zmieniaj candidate binding;
+* zmieniaj Human Gateway;
+* zmieniaj Persistent Runner;
+* zmieniaj Completion/Synthesis Gate;
+* dodawaj frameworków multi-agent;
+* dodawaj ciężkich zależności;
+* uruchamiaj pełnego suite;
+* uruchamiaj live web;
+* twórz kolejnych heurystyk semantycznych.
+
+RAPORT
+
+Po implementacji podaj:
+
+1. jakie istniejące elementy zostały ponownie wykorzystane;
+2. zmienione pliki;
+3. dokładny przepływ model.consult;
+4. gdzie znajduje się EvidenceInterpreter;
+5. jak walidowany jest structured output;
+6. co dzieje się przy MODEL_UNAVAILABLE;
+7. czy model.consult został zarejestrowany jako capability;
+8. czy external model może wykonywać tools lub oznaczyć task COMPLETE;
+9. wyniki focused testów;
+10. jaki jest najmniejszy następny krok do podłączenia pierwszego faktycznie działającego zewnętrznego modelu.
+
+Po raporcie STOP.
