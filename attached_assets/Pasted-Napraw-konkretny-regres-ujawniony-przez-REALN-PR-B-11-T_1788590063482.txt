@@ -1,0 +1,288 @@
+Napraw konkretny regres ujawniony przez REALNĄ PRÓBĘ 11.
+
+TY PISZESZ KOD.
+MY TESTUJEMY.
+
+Tym razem możesz wykonać JEDEN mały deterministyczny test regresyjny dotyczący wyłącznie Synthesis Gate/persisted plan, ponieważ próba 11 pokazała zachowanie sprzeczne z wcześniejszą poprawką.
+
+Nie wykonuj live web ani pełnego E2E.
+
+REALNY WYNIK PRÓBY 11
+
+Subject-Preserving Query Construction wygląda na działające:
+
+* brak query specific;
+* brak specific-diets.nl;
+* brak słowników;
+* research pozostał związany z Samsungiem.
+
+NIE RUSZAJ TERAZ QUERY/SOURCE DISCOVERY.
+
+Problem jest gdzie indziej.
+
+Widoczny plan:
+
+CZĘŚCIOWY WYNIK 9/10
+
+Kolejność:
+
+1. web.search
+2. synteza
+3. research.continue
+4. web.fetch
+5. research.continue
+6. web.search
+7. research.continue
+8. web.fetch
+9. research.continue
+10. web.search
+
+To oznacza, że synteza nadal istnieje jako krok 2, mimo wcześniejszej zmiany:
+
+planner → web.search + research.continue
+
+oraz założenia:
+
+final.synthesis tworzony dynamicznie dopiero po pełnym ResearchState.
+
+DRUGA SPRZECZNOŚĆ
+
+UI/fallback pokazuje:
+
+Research został wykonany. Końcowa synteza modelu jest obecnie niedostępna...
+
+oraz:
+
+Research został wykonany, ale model odpowiedzialny za końcową syntezę jest obecnie niedostępny.
+
+Jednocześnie ostatnia decyzja fallback brzmi:
+
+Dotychczasowe źródła nie pokrywają jeszcze wszystkich aspektów celu; szukam uzupełniających informacji.
+
+i zwraca:
+
+tool_call
+
+z powodu OpenAI:
+
+429 insufficient_quota / credit_balance_exhausted.
+
+Te dwa komunikaty nie mogą być jednocześnie prawdziwe.
+
+Jeżeli evidence nadal jest niekompletne:
+
+NIE wolno mówić:
+
+Research został wykonany
+
+ani:
+
+pozostała tylko końcowa synteza.
+
+CEL 1 — USTAL SKĄD WZIĘŁA SIĘ SYNTEZA JAKO KROK 2
+
+Nie zakładaj przyczyny.
+
+Sprawdź:
+
+* czy createPlanDraft() naprawdę przestało ją tworzyć;
+* czy istnieje drugi planner/path;
+* czy persisted/replayed plan pochodzi ze starego schematu;
+* czy dynamic synthesis jest wstawiane pod sequence 2;
+* czy UI mapuje jakiś inny step jako synteza;
+* czy restart/recovery odtwarza stary final.synthesis;
+* czy stary synthesis step jest tylko odraczany, ale nadal widoczny w planie;
+* czy sequence numbering powoduje mylący obraz.
+
+Znajdź dokładną przyczynę próby 11.
+
+CEL 2 — PERSISTED SYNTHESIS MIGRATION/NEUTRALIZATION
+
+Jeżeli istniejący plan zawiera stary:
+
+final.synthesis
+
+przed osiągnięciem canSynthesizeResearch(state) === true:
+
+nie wystarczy tylko go nie wykonać.
+
+Nie może nadal funkcjonować jako aktywny etap lifecycle sugerujący użytkownikowi:
+
+search → synthesis → research.
+
+Minimalnie:
+
+* oznacz go jako obsolete/deferred internal step;
+* albo przekształć w research.continue;
+* albo usuń/neutralizuj go w bezpieczny sposób zgodny z persistence.
+
+Nie przebudowuj całego persistence layer.
+
+CEL 3 — JEDNO ŹRÓDŁO PRAWDY
+
+Dodaj/wykorzystaj jednoznaczny stan:
+
+researchComplete = canSynthesizeResearch(state)
+
+dla research tasks.
+
+Wszelkie komunikaty typu:
+
+* research wykonany;
+* research complete;
+* pozostała synteza;
+* synthesis unavailable;
+* final synthesis pending
+
+mogą pojawić się WYŁĄCZNIE, gdy:
+
+researchComplete === true.
+
+Jeżeli false:
+
+komunikat musi mówić, że research jest nadal niekompletny albo zakończył się częściowo.
+
+QUOTA ≠ SYNTHESIS FAILURE
+
+OpenAI 429 podczas research.continue NIE oznacza automatycznie:
+
+model odpowiedzialny za końcową syntezę jest niedostępny.
+
+Rozróżnij:
+
+A. MODEL DECISION unavailable podczas researchu
+→ deterministic research fallback może kontynuować.
+
+B. MODEL SYNTHESIS unavailable PO pełnym evidence
+→ wtedy można powiedzieć, że research jest kompletny, ale model synthesis niedostępna.
+
+Nie mieszaj A i B.
+
+FINAL/PARTIAL OUTPUT
+
+Jeżeli research nie jest kompletny i nie ma dalszej autonomicznej akcji:
+
+zwróć:
+
+PARTIAL_RESEARCH_RESULT
+
+z rzeczywistym powodem:
+
+* budget;
+* stagnation;
+* no_new_sources;
+* no_new_queries;
+* innym istniejącym stopReason.
+
+Nie przedstawiaj tego jako:
+
+research complete, synthesis unavailable.
+
+PLAN STATUS
+
+Plan/UI powinny odzwierciedlać rzeczywisty lifecycle.
+
+Przed gate:
+
+web.search
+→ research.continue
+→ web.fetch/search
+→ …
+
+Po gate:
+
+→ final.synthesis
+→ FINAL.
+
+Nie chcemy ponownie widzieć:
+
+web.search
+→ synteza
+→ research.continue
+→ dalszy research.
+
+TEST REGRESYJNY — DOZWOLONY I WYMAGANY
+
+Wykonaj JEDEN mały deterministyczny test bez internetu.
+
+Scenariusz:
+
+* research task;
+* persisted/stary plan zawiera final.synthesis jako sequence 2;
+* ResearchState zawiera co najmniej jeden MISSING slot;
+* OpenAI decision może być zasymulowane jako permanent quota failure.
+
+Sprawdź faktycznie:
+
+1. final.synthesis NIE jest wykonywane;
+2. plan lifecycle nie traktuje go jako aktywnej synthesis;
+3. research.continue pozostaje aktywne, jeśli istnieje następna akcja;
+4. komunikat NIE mówi Research został wykonany;
+5. quota jest traktowana jako decision-provider failure podczas researchu, nie synthesis failure;
+6. COMPLETED nie powstaje;
+7. jeśli brak dalszej akcji, wynik to truthful PARTIAL_RESEARCH_RESULT.
+
+Uruchom tylko ten focused test.
+
+NIE RUSZAJ
+
+Nie zmieniaj teraz:
+
+* Subject-Preserving Query Construction;
+* Source Discovery Recovery;
+* Targeted Query Enforcement;
+* Market-Bound Evidence;
+* candidate_evidence;
+* Autonomous Barrier Recovery;
+* Human Gateway;
+* Android;
+* Gmail;
+* Policy Engine;
+* Model-to-Model Gateway.
+
+BUDŻETY
+
+Bez zmian:
+
+8 / 3 / 2.
+
+RAPORT
+
+Podaj:
+
+1. skąd dokładnie w próbie 11 wzięła się synteza jako krok 2;
+2. czy był to nowy plan czy persisted/replayed stary plan;
+3. czy krok był rzeczywiście final.synthesis, czy tylko błędnie prezentowany;
+4. dlaczego nadal był widoczny po poprzednim Synthesis Gate fix;
+5. czy mógł się rzeczywiście wykonać;
+6. skąd pochodził komunikat Research został wykonany;
+7. dlaczego pojawił się mimo niepełnego researchu;
+8. jak teraz definiowane jest researchComplete;
+9. jak neutralizowane są stare synthesis steps;
+10. jak odróżniasz quota podczas research decision od quota podczas prawdziwej synthesis;
+11. jaki komunikat pojawi się przy niepełnym researchu;
+12. czy plan może jeszcze pokazać synthesis przed researchComplete;
+13. wynik focused regression test;
+14. dokładne polecenie testowe;
+15. jakie pliki zmieniłeś;
+16. czy Subject-Preserving Query Construction pozostało bez zmian;
+17. czy Source Discovery Recovery pozostało bez zmian;
+18. czy budżety nadal wynoszą 8/3/2;
+19. czy możemy wykonać realną próbę 12.
+
+Po raporcie STOP.
+
+KLUCZOWA ZASADA
+
+Istnieje tylko jeden poprawny lifecycle:
+
+RESEARCH
+→ RESEARCH COMPLETE
+→ SYNTHESIS
+→ FINAL.
+
+Jeżeli po synteza widzimy dalsze web.search/web.fetch, lifecycle nadal jest błędny.
+
+I:
+
+MODEL QUOTA FAILURE PODCZAS RESEARCHU ≠ SYNTHESIS FAILURE.
