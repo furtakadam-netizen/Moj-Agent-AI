@@ -140,7 +140,7 @@ async function executeRoutedLocalCapability(input: {
       policyGrant: input.policyGrant,
       actionGateway: capabilityActionGateway,
     },
-  )) as CapabilityResult<unknown>;
+  )) as ExecutionResult;
   if (routed.status !== "completed") {
     throw new TaskStateConflictError(
       `Local capability did not complete: ${input.capability}`,

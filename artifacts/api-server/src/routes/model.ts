@@ -60,7 +60,7 @@ router.post("/capabilities/model.consultMany", async (req, res): Promise<void> =
     },
   );
 
-  if (result.status === "unavailable" || result.status === "failed") {
+  if (result.status !== "completed") {
     res.status(502).json(result);
     return;
   }

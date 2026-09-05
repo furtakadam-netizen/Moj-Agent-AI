@@ -149,7 +149,13 @@ export class MultiModelGateway {
   ): Promise<MultiModelConsultProviderResult> {
     const startedAt = new Date().toISOString();
     const registration = this.providers.get(providerId);
-    if (!registration || registration.isUsable?.() === false) {
+    let usable = Boolean(registration);
+    try {
+      usable = usable && (registration?.isUsable?.() ?? true);
+    } catch {
+      usable = false;
+    }
+    if (!registration || !usable) {
       return {
         providerId,
         model: registration?.model,
