@@ -2,16 +2,38 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { after, test } from "node:test";
+import { after, test as nodeTest, type TestContext } from "node:test";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import express from "express";
 import { agentPlans, db, localActions, localDevices } from "@workspace/db";
 import { eq } from "drizzle-orm";
-import { setModelDecisionProviderForTests } from "../ai/provider";
+import {
+  setModelDecisionProviderForTests,
+  withModelDecisionProviderForTests,
+} from "../ai/provider";
 import { createTaskPlan, decideTask, getTaskSnapshot } from "../orchestrator/orchestrator";
 import { registerLocalDevice } from "./local-gateway";
 import localRouter from "../../routes/local";
+
+let testQueue = Promise.resolve();
+const test = (
+  name: string,
+  callback: (context: TestContext) => void | Promise<void>,
+) =>
+  nodeTest(name, async (context) => {
+    const previous = testQueue;
+    let release!: () => void;
+    testQueue = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await previous;
+    try {
+      return await withModelDecisionProviderForTests(() => callback(context));
+    } finally {
+      release();
+    }
+  });
 
 const testApp = express();
 testApp.use(express.json());

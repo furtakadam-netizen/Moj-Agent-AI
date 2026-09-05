@@ -17,3 +17,4 @@
 - [Routing lokalnych capabilities](local-capability-routing.md) — lokalne capabilities wybierają jawny provider i zawsze delegują do Local Action Gateway.
 - [Ograniczony research i rynek](research-source-and-market-scope.md) — jawny EXACT_URL blokuje search/link discovery, a sloty rynku pochodzą tylko z aktualnego celu.
 - [Fan-out konsultacji multi-model](multi-model-consultation.md) — jeden request trafia niezależnie do wielu providerów, a wynik zachowuje częściowe awarie.
+- [Izolacja testów API](api-test-isolation.md) — bundle testów mutujące providera, fetch lub env uruchamiaj w osobnych procesach z lokalnymi fixture’ami.

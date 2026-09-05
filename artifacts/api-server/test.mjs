@@ -119,13 +119,12 @@ const testFiles = process.env.LOCAL_ONLY
 const testEnv = { ...process.env };
 delete testEnv.OPENAI_API_KEY;
 delete testEnv.AI_INTEGRATIONS_OPENAI_API_KEY;
-const test = spawnSync(
-  process.execPath,
-  ["--test", ...testFiles],
-  {
-  stdio: "inherit",
+for (const testFile of testFiles) {
+  const test = spawnSync(process.execPath, ["--test", testFile], {
+    stdio: "inherit",
     env: { ...testEnv, REFERENCE_CLIENT_PATH: localAgentOutput },
-  },
-);
-
-process.exit(test.status ?? 1);
+  });
+  if ((test.status ?? 1) !== 0) {
+    process.exit(test.status ?? 1);
+  }
+}

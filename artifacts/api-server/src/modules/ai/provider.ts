@@ -2,6 +2,7 @@ import type {
   AgentMessageResponse,
   MemoryContext,
 } from "@workspace/api-zod";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import { parseTripRequest } from "../travel/parser";
 import { listRegisteredTools } from "../tools/tool-registry";
@@ -2129,21 +2130,34 @@ const fallbackDecision = (
   });
 };
 
-let decisionOverride:
-  | ((context: ModelDecisionContext) => Promise<ModelDecision> | ModelDecision)
-  | undefined;
+type ModelDecisionTestProvider = (
+  context: ModelDecisionContext,
+) => Promise<ModelDecision> | ModelDecision;
+
+const modelDecisionTestContext = new AsyncLocalStorage<{
+  provider: ModelDecisionTestProvider | undefined;
+}>();
+let legacyDecisionOverride: ModelDecisionTestProvider | undefined;
+
+export function withModelDecisionProviderForTests<T>(
+  callback: () => T | Promise<T>,
+): Promise<T> {
+  return modelDecisionTestContext.run({ provider: undefined }, async () => callback());
+}
 
 export function setModelDecisionProviderForTests(
-  provider:
-    | ((context: ModelDecisionContext) => Promise<ModelDecision> | ModelDecision)
-    | undefined,
+  provider: ModelDecisionTestProvider | undefined,
 ): void {
-  decisionOverride = provider;
+  legacyDecisionOverride = provider;
+  const context = modelDecisionTestContext.getStore();
+  if (context) context.provider = provider;
 }
 
 export async function generateModelDecision(
   context: ModelDecisionContext,
 ): Promise<GeneratedModelDecision> {
+  const decisionOverride =
+    modelDecisionTestContext.getStore()?.provider ?? legacyDecisionOverride;
   if (decisionOverride) {
     return enforceResearchCoverage(context, {
       decision: parseModelDecision(await decisionOverride(context)),

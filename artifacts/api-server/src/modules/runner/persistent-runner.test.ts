@@ -496,7 +496,7 @@ test("an expired non-idempotent execution aborts without repeating its effect", 
     },
   );
 
-  await new Promise((resolve) => setTimeout(resolve, 80));
+  await new Promise((resolve) => setTimeout(resolve, 150));
   await assert.rejects(
     runPersistentAction(
       key,

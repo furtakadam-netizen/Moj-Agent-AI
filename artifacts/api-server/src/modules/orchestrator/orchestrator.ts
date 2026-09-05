@@ -74,6 +74,7 @@ import {
 } from "../capabilities/capability-adapters";
 import { CapabilityRouter } from "../capabilities/capability-router";
 import type { ExecutionResult } from "../capabilities/execution-contracts";
+import type { CapabilityResult } from "../capabilities/capability-types";
 
 const OWNER_SCOPE = "anonymous";
 const capabilityRouter = new CapabilityRouter(createDefaultCapabilityRegistry());
