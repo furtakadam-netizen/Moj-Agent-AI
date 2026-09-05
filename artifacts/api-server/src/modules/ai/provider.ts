@@ -11,6 +11,7 @@ import {
 } from "../orchestrator/planner";
 import { exactUrlSourceConstraint } from "../orchestrator/research-source-constraint";
 import { normalizeSearchQuery } from "../web/provider";
+import { effectiveModelConsultTimeoutMs } from "./model-gateway";
 import type {
   ExternalModelProvider,
   ModelConsultRequest,
@@ -413,6 +414,134 @@ export class ConfiguredOpenAIExternalModelProvider
       return {
         status: "completed",
         output: JSON.parse(content) as unknown,
+      };
+    } catch {
+      return {
+        status: "failed",
+        error: "MODEL_INVALID_OUTPUT",
+        retryable: false,
+      };
+    }
+  }
+}
+
+const claudeApiKey = () =>
+  process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY ??
+  process.env.ANTHROPIC_API_KEY;
+
+const claudeModel = () =>
+  process.env.AI_INTEGRATIONS_ANTHROPIC_MODEL ??
+  process.env.ANTHROPIC_MODEL;
+
+const claudeBaseUrl = () =>
+  process.env.AI_INTEGRATIONS_ANTHROPIC_BASE_URL ??
+  process.env.ANTHROPIC_BASE_URL ??
+  "https://api.anthropic.com";
+
+const claudeMessagesUrl = (): string => {
+  const baseUrl = claudeBaseUrl().replace(/\/+$/, "");
+  if (baseUrl.endsWith("/messages")) return baseUrl;
+  if (baseUrl.endsWith("/v1")) return `${baseUrl}/messages`;
+  return `${baseUrl}/v1/messages`;
+};
+
+const claudeResponseText = (payload: unknown): string | undefined => {
+  if (!isRecord(payload) || !Array.isArray(payload.content)) {
+    return undefined;
+  }
+  if (payload.content.length !== 1) return undefined;
+  const block = payload.content[0];
+  if (
+    !isRecord(block) ||
+    block.type !== "text" ||
+    typeof block.text !== "string" ||
+    block.text.trim().length === 0
+  ) {
+    return undefined;
+  }
+  return block.text;
+};
+
+export class ConfiguredClaudeExternalModelProvider
+  implements ExternalModelProvider
+{
+  async consult(request: ModelConsultRequest): Promise<ModelConsultResult> {
+    const apiKey = claudeApiKey();
+    const model = claudeModel();
+    if (!apiKey || !model) {
+      return {
+        status: "failed",
+        error: "MODEL_UNAVAILABLE",
+        retryable: true,
+      };
+    }
+
+    const controller = new AbortController();
+    const timeoutMs = effectiveModelConsultTimeoutMs(request.budget?.timeoutMs);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    let response: Response;
+    try {
+      response = await fetch(claudeMessagesUrl(), {
+        method: "POST",
+        headers: {
+          "x-api-key": apiKey,
+          "anthropic-version": "2023-06-01",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: request.budget?.maxTokens ?? 500,
+          system:
+            "You are an external evidence consultant. Return JSON only. " +
+            "Do not call tools, change the goal, candidate, market, or complete the task. " +
+            "Interpret only the supplied evidence and follow the response contract.",
+          messages: [
+            {
+              role: "user",
+              content: JSON.stringify({
+                task: request.task,
+                goal: request.goal,
+                context: request.context,
+                constraints: request.constraints ?? [],
+                responseContract: request.responseContract,
+                evidence: request.evidence,
+              }),
+            },
+          ],
+        }),
+        signal: controller.signal,
+      });
+    } catch {
+      return {
+        status: "failed",
+        error: "MODEL_UNAVAILABLE",
+        retryable: true,
+      };
+    } finally {
+      clearTimeout(timeout);
+    }
+
+    if (!response.ok) {
+      return {
+        status: "failed",
+        error: `MODEL_REQUEST_FAILED: ${response.status}`,
+        retryable: response.status === 408 || response.status === 429 ||
+          response.status >= 500,
+      };
+    }
+
+    try {
+      const text = claudeResponseText(await response.json());
+      if (!text) {
+        return {
+          status: "failed",
+          error: "MODEL_INVALID_OUTPUT",
+          retryable: false,
+        };
+      }
+      return {
+        status: "completed",
+        output: JSON.parse(text) as unknown,
       };
     } catch {
       return {

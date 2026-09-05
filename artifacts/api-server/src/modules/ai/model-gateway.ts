@@ -27,7 +27,13 @@ export type ModelGatewayRequest<Output> = Omit<ModelConsultRequest, "id" | "goal
   responseSchema: z.ZodType<Output>;
 };
 
-const MODEL_CONSULT_TIMEOUT_MS = 20_000;
+export const MODEL_CONSULT_TIMEOUT_MS = 20_000;
+
+export const effectiveModelConsultTimeoutMs = (timeoutMs?: number): number =>
+  Math.max(
+    1,
+    Math.min(timeoutMs ?? MODEL_CONSULT_TIMEOUT_MS, MODEL_CONSULT_TIMEOUT_MS),
+  );
 
 export class ModelGateway {
   constructor(private readonly provider: ExternalModelProvider) {}
@@ -45,13 +51,7 @@ export class ModelGateway {
       evidence: request.evidence,
       budget: request.budget,
     };
-    const timeoutMs = Math.max(
-      1,
-      Math.min(
-        request.budget?.timeoutMs ?? MODEL_CONSULT_TIMEOUT_MS,
-        MODEL_CONSULT_TIMEOUT_MS,
-      ),
-    );
+    const timeoutMs = effectiveModelConsultTimeoutMs(request.budget?.timeoutMs);
 
     let providerResult: Awaited<ReturnType<ExternalModelProvider["consult"]>>;
     try {

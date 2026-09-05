@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   ConfiguredOpenAIExternalModelProvider,
+  ConfiguredClaudeExternalModelProvider,
 } from "./provider";
 import {
   ModelGateway,
@@ -105,6 +106,21 @@ export const createDefaultModelProviderRegistry = (): ModelProviderRegistry => {
       Boolean(
         process.env.AI_INTEGRATIONS_OPENAI_API_KEY ??
           process.env.OPENAI_API_KEY,
+      ),
+  });
+  const configuredClaudeModel =
+    process.env.AI_INTEGRATIONS_ANTHROPIC_MODEL ??
+    process.env.ANTHROPIC_MODEL;
+  registry.register({
+    providerId: "claude",
+    provider: new ConfiguredClaudeExternalModelProvider(),
+    ...(configuredClaudeModel ? { model: configuredClaudeModel } : {}),
+    isUsable: () =>
+      Boolean(
+        (process.env.AI_INTEGRATIONS_ANTHROPIC_API_KEY ??
+          process.env.ANTHROPIC_API_KEY) &&
+          (process.env.AI_INTEGRATIONS_ANTHROPIC_MODEL ??
+            process.env.ANTHROPIC_MODEL),
       ),
   });
   return registry;

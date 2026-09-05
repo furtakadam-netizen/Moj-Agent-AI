@@ -12,6 +12,7 @@ const localAgentOutput = `${cacheDirectory}/moj-agent-ai-reference-client.mjs`;
 const localAgentTestOutput = `${cacheDirectory}/moj-agent-ai-local-agent.test.cjs`;
 const capabilityTestOutput = `${cacheDirectory}/moj-agent-ai-capability.test.cjs`;
 const multiModelTestOutput = `${cacheDirectory}/moj-agent-ai-multi-model.test.cjs`;
+const claudeProviderTestOutput = `${cacheDirectory}/moj-agent-ai-claude-provider.test.cjs`;
 const modelConsultIntegrationTestOutput = `${cacheDirectory}/moj-agent-ai-model-consult-integration.test.cjs`;
 const restartHelperOutput = `${cacheDirectory}/restart-helper.cjs`;
 mkdirSync(cacheDirectory, { recursive: true });
@@ -87,6 +88,16 @@ await build({
 });
 
 await build({
+  entryPoints: ["src/modules/ai/claude-provider.test.ts"],
+  outfile: claudeProviderTestOutput,
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  sourcemap: "inline",
+  alias: { "@workspace/db": dbEntry },
+});
+
+await build({
   entryPoints: ["src/modules/orchestrator/model-consult-integration.test.ts"],
   outfile: modelConsultIntegrationTestOutput,
   bundle: true,
@@ -114,11 +125,18 @@ const testFiles = process.env.LOCAL_ONLY
       localAgentTestOutput,
       capabilityTestOutput,
       multiModelTestOutput,
+      claudeProviderTestOutput,
       modelConsultIntegrationTestOutput,
     ];
 const testEnv = { ...process.env };
 delete testEnv.OPENAI_API_KEY;
 delete testEnv.AI_INTEGRATIONS_OPENAI_API_KEY;
+delete testEnv.ANTHROPIC_API_KEY;
+delete testEnv.ANTHROPIC_MODEL;
+delete testEnv.ANTHROPIC_BASE_URL;
+delete testEnv.AI_INTEGRATIONS_ANTHROPIC_API_KEY;
+delete testEnv.AI_INTEGRATIONS_ANTHROPIC_MODEL;
+delete testEnv.AI_INTEGRATIONS_ANTHROPIC_BASE_URL;
 for (const testFile of testFiles) {
   const test = spawnSync(process.execPath, ["--test", testFile], {
     stdio: "inherit",
