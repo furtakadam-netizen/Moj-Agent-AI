@@ -326,6 +326,19 @@ type MarketDefinition = {
   evidencePattern: RegExp;
 };
 
+type ResearchQueryIntent =
+  | "pricing"
+  | "availability"
+  | "candidate_evidence"
+  | "general_evidence";
+
+type ResearchActionTarget = {
+  requirement: string;
+  market?: MarketDefinition;
+  candidate?: string;
+  intent: ResearchQueryIntent;
+};
+
 const PRICE_EVIDENCE_PATTERN =
   /\b(cen\w*|koszt\w*|price\w*|pricing|cost|promoc\w*|eur|euro|pln|usd|zł|zl)\b|(?:€|\$|£)\s?\d|\d[\d\s.,]{0,12}\s?(?:€|\$|£|eur|euro|pln|usd|zł|zl)\b/i;
 const AVAILABILITY_EVIDENCE_PATTERN =
@@ -345,7 +358,7 @@ const MARKET_DEFINITIONS: MarketDefinition[] = [
     queryTerms: ["Poland", "Polish"],
     requestPattern: /\b(polsk\w*|polsc\w*|poland|polish|pln|pl)\b/i,
     evidencePattern:
-      /\b(polsk\w*|polsc\w*|poland|polish|pln)\b|(?:^|[./-])pl(?:[./-]|$)/i,
+      /\b(polsk\w*|polsc\w*|poland|polish|pln|zł|zl)\b|(?:^|[./-])pl(?:[./-]|$)/i,
   },
   {
     key: "netherlands",

@@ -1,0 +1,410 @@
+Napraw konkretną barierę ujawnioną przez REALNĄ PRÓBĘ 7.
+
+TY PISZESZ KOD.
+MY TESTUJEMY.
+
+Po implementacji:
+
+* minimalny typecheck/compile;
+* git diff --check;
+* raport;
+* STOP.
+
+NIE wykonuj testów funkcjonalnych ani live web.
+
+WYNIK PRÓBY 7
+
+Poprzednia poprawka stagnation zadziałała.
+
+Agent NIE zatrzymał się przez stagnation.
+
+Research wykorzystał pełny budżet:
+
+8 research actions
+stagnation = 0
+stopReason = budget
+
+Jednocześnie nadal brakowało wymaganych evidence.
+
+Problem:
+
+Targeted recovery kontynuowało research, ale kolejne działania nadal prowadziły głównie do podobnych holenderskich źródeł Samsung NL / listingów / redirectów i MediaMarkt NL.
+
+Czyli:
+
+TARGETED_RECOVERY_AVAILABLE działa jako kontrola pętli,
+
+ale nie gwarantuje jeszcze, że następna akcja rzeczywiście atakuje konkretny brak.
+
+Dodatkowo price@PL mogło zostać uznane za CONFIRMED mimo evidence wyglądającego na holenderskie.
+
+GŁÓWNY CEL
+
+Napraw DWIE ściśle powiązane rzeczy:
+
+1. TARGETED QUERY musi być semantycznie związane z wybranym missing/partial requirement.
+2. Evidence rynku może potwierdzić market-specific slot tylko wtedy, gdy istnieje wiarygodne MARKET BINDING.
+
+Nie zwiększaj budżetu.
+
+1. TARGETED QUERY ENFORCEMENT
+
+Samo:
+
+queryHash jest nowy
+
+NIE wystarcza.
+
+Przed wykonaniem targeted recovery system musi znać:
+
+* targetRequirement;
+* targetMarket/context;
+* targetCandidate, jeśli istnieje;
+* queryIntent.
+
+Logicznie:
+
+ResearchActionTarget {
+requirement
+market?
+candidate?
+intent
+}
+
+Dopasuj reprezentację do istniejącego kodu.
+
+Nie buduj nowego frameworka.
+
+TARGET REQUIREMENT
+
+Jeżeli wybrano:
+
+availability:poland
+
+kolejne query musi rzeczywiście dotyczyć:
+
+AVAILABILITY + POLAND.
+
+Jeżeli wybrano:
+
+pricing:poland
+
+musi dotyczyć:
+
+PRICE + POLAND.
+
+Jeżeli:
+
+candidate_evidence
+
+musi celować w:
+
+CONCRETE CANDIDATE + PRODUCT/SPECIFICATION SOURCE.
+
+Nie pozwalaj, żeby wariant:
+
+official
+store
+guide
+
+sam w sobie był uznawany za wystarczającą zmianę kierunku researchu.
+
+QUERY VALIDATION
+
+Przed wykonaniem query sprawdź deterministycznie, czy zachowuje ono wymagane dimensions.
+
+Przykładowo:
+
+target = pricing:poland
+
+query musi zawierać sygnał:
+
+* ceny/oferty
+    ORAZ
+* Polski/PL/PLN/polskiego rynku
+    ORAZ
+* candidate, jeśli candidate jest znany.
+
+Jeżeli query tego nie spełnia:
+
+nie wykonuj go.
+
+Wygeneruj następny poprawny wariant.
+
+MARKET-AWARE SOURCE SELECTION
+
+Jeżeli targetMarket = Poland:
+
+preferuj źródła z wiarygodnym sygnałem polskiego rynku.
+
+Np. logicznie:
+
+* .pl;
+* PLN/zł;
+* Polska/Poland;
+* polski retailer;
+* jednoznaczny market context.
+
+Jeżeli targetMarket = Netherlands:
+
+analogicznie:
+
+* .nl;
+* Netherlands/Nederland;
+* holenderski retailer;
+* jednoznaczny market context.
+
+Nie hardkoduj konkretnych sklepów.
+
+CROSS-MARKET SOURCE
+
+Źródło z innego rynku może być użyte do:
+
+* discovery;
+* specification;
+* candidate identification;
+* general comparison.
+
+Ale NIE może potwierdzić:
+
+price@PL
+lub
+availability@PL
+
+bez wiarygodnego polskiego market binding.
+
+Analogicznie dla NL.
+
+MARKET-BOUND EVIDENCE
+
+Zaostrz evaluateResearchState() lub odpowiednią warstwę evidence.
+
+Market-specific evidence powinno logicznie posiadać:
+
+FACT
++
+SUBJECT, jeśli wymagany
++
+MARKET
++
+SOURCE.
+
+Nie wystarczy, że:
+
+oryginalny USER GOAL zawiera „Polska”.
+
+Nie wystarczy, że:
+
+search query zawiera „Poland”.
+
+MARKET musi wynikać z samego evidence/source/context w sposób wystarczająco wiarygodny.
+
+QUERY CONTEXT ≠ EVIDENCE
+
+To jest ważne.
+
+Query:
+
+Galaxy X price Poland
+
+nie oznacza automatycznie, że wynik z:
+
+samsung.com/nl/...
+
+jest evidence dla Polski.
+
+Search intent i evidence provenance są osobnymi rzeczami.
+
+Nie pozwalaj przenosić marketu z query na source bez potwierdzenia.
+
+FETCH PRIORITY
+
+Jeżeli search zwróci:
+
+1. źródło zgodne z target market;
+2. źródło bez market binding;
+3. źródło z innym marketem;
+
+preferencja fetch:
+
+1 → 2 → 3.
+
+Źródło z innym rynkiem nie powinno zużywać kolejnej akcji tylko dlatego, że ma wysoką pozycję w search results, jeśli istnieje wynik zgodny z target market.
+
+DOMAIN DIVERSITY
+
+Obecna domain diversity nie wystarcza, jeśli kolejne URL-e prowadzą do tej samej klasy bezużytecznych listingów.
+
+Przy targeted recovery uwzględnij również:
+
+* market relevance;
+* candidate relevance;
+* requirement relevance;
+* source usefulness/type.
+
+Nie potrzebujemy dużego klasyfikatora.
+
+Minimalna heurystyka wystarczy.
+
+LOW-VALUE SOURCE
+
+Category/listing/redirect/homepage może nadal służyć do discovery.
+
+Ale jeśli target to:
+
+price@PL
+availability@PL
+candidate_evidence
+
+i takie źródło już nie zwiększyło coverage:
+
+nie wybieraj kolejnego praktycznie równoważnego źródła tylko dlatego, że URL jest inny.
+
+Nie spalaj budżetu na:
+
+homepage A
+→ listing A
+→ redirect A
+→ another listing A.
+
+BUDGET EFFICIENCY
+
+Globalny budget nadal:
+
+Attempts per slot:
+
+Stagnation threshold:
+
+Nie zwiększaj żadnego z nich.
+
+Celem poprawki jest:
+
+WIĘCEJ INFORMACJI Z TEGO SAMEGO BUDŻETU.
+
+CANDIDATE
+
+Jeżeli current candidate jest znany:
+
+targeted recovery dla market-specific slot powinno preferować:
+
+ +  + .
+
+Nie wracaj do szerokiego:
+
+„best Samsung Europe”
+
+jeżeli potrzebujemy już tylko ceny konkretnego kandydata w Polsce.
+
+AUTONOMIA
+
+Agent sam:
+
+* wybiera brak;
+* wybiera candidate;
+* wybiera market;
+* buduje query;
+* ocenia źródła;
+* odrzuca niepasujące źródła;
+* zmienia źródło;
+* wykorzystuje budżet;
+* decyduje o końcu researchu.
+
+Nie pytaj użytkownika o wybór.
+
+NIE COFAJ
+
+Zachowaj:
+
+* original USER GOAL;
+* Goal ≠ Search Query;
+* ResearchState;
+* specification;
+* candidate_evidence;
+* category page ≠ candidate;
+* multi-market slots;
+* replay completion guard;
+* insufficient_evidence;
+* DERIVED_OUTPUT;
+* Autonomous Barrier Recovery;
+* TARGETED_RECOVERY_AVAILABLE;
+* query/URL dedup;
+* source failover;
+* Human Gateway tylko dla realnych human barriers.
+
+NIE RUSZAJ
+
+Nie zmieniaj:
+
+* Human Gateway;
+* Policy Engine;
+* Android/Local Agent;
+* Gmail;
+* UI;
+* OpenAI quota handling;
+* Model-to-Model Gateway;
+* Lessons/Self-Improvement;
+* globalnej architektury.
+
+NIE TESTUJ
+
+Po implementacji tylko:
+
+* minimalny typecheck/compile;
+* git diff --check.
+
+NIE wykonuj:
+
+* próby Samsunga;
+* próby 8;
+* live web;
+* web.search;
+* web.fetch;
+* E2E;
+* controlled/mock tests;
+* pełnego suite;
+* szerokiego audytu.
+
+RAPORT
+
+Podaj:
+
+1. dlaczego próba 7 zużyła cały budżet mimo targeted recovery;
+2. dlaczego kolejne działania wracały do podobnych źródeł NL;
+3. czy price@PL mogło wcześniej zostać potwierdzone przez evidence bez prawdziwego polskiego market binding;
+4. gdzie dokładnie występował ten błąd;
+5. jak reprezentowany jest teraz targetRequirement;
+6. jak reprezentowany jest targetMarket;
+7. jak reprezentowany jest targetCandidate;
+8. jak walidujesz targeted query przed wykonaniem;
+9. jak rozdzielasz query context od evidence provenance;
+10. jakie warunki musi spełnić evidence dla price@PL;
+11. jakie warunki musi spełnić evidence dla availability@PL;
+12. analogicznie dla NL;
+13. jak source selection preferuje właściwy market;
+14. jak unikamy kolejnych równoważnych homepage/listing/redirect;
+15. jak candidate wpływa na query;
+16. czy candidate_evidence pozostało bez osłabienia;
+17. czy Targeted Missing-Evidence Recovery pozostało aktywne;
+18. czy Autonomous Barrier Recovery pozostało aktywne;
+19. czy budżety pozostały 8 / 3 / 2;
+20. jakie pliki zmieniłeś;
+21. potwierdzenie, że nie wykonywałeś testów funkcjonalnych;
+22. czy MY możemy wykonać próbę 8.
+
+Po raporcie STOP.
+
+KLUCZOWA ZASADA
+
+NOWE QUERY ≠ NOWY KIERUNEK RESEARCHU.
+
+Targeted recovery jest prawdziwe dopiero wtedy, gdy kolejna akcja zachowuje:
+
+MISSING REQUIREMENT
++
+WŁAŚCIWY MARKET
++
+WŁAŚCIWEGO CANDIDATE, JEŚLI ZNANY
++
+NOWE UŻYTECZNE ŹRÓDŁO.
+
+A market-specific evidence musi dowodzić rynku ze SOURCE/EVIDENCE, nie z samego query.
