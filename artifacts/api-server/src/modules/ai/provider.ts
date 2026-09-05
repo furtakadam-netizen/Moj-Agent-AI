@@ -8,6 +8,7 @@ import { listRegisteredTools } from "../tools/tool-registry";
 import {
   isWebResearchRequest,
 } from "../orchestrator/planner";
+import { exactUrlSourceConstraint } from "../orchestrator/research-source-constraint";
 import { normalizeSearchQuery } from "../web/provider";
 
 export type ModelDecision =
@@ -380,6 +381,10 @@ const NON_PURCHASE_PRICE_CONTEXT_PATTERN =
   /\b(korting|discount|trade[-\s]?in|inruil|cashback|besparing|voordeel|saving|savings|termijn|installment|monthly|per maand|promot\w*)\b/i;
 const AVAILABILITY_EVIDENCE_PATTERN =
   /\b(dostęp\w*|availability|available|beschikbaar|ofert\w*|offer\w*|plan\w*|in stock|stock|na stanie|op voorraad|voorraad|wysył\w*|delivery|kup\w*|kopen|koop|bestel\w*|order\w*)\b/i;
+const EXPLICIT_AVAILABILITY_PATTERN =
+  /\b(direct\s+beschikbaar|direct\s+available|available\s+now|in\s+stock|op\s+voorraad|na\s+stanie|nu\s+beschikbaar|beschikbaar\s+voor\s+levering|ready\s+to\s+ship)\b/i;
+const NEGATIVE_AVAILABILITY_PATTERN =
+  /\b(combinatie\s+niet\s+beschikbaar|niet\s+beschikbaar|out\s+of\s+stock|not\s+available|unavailable|niet\s+op\s+voorraad|uitverkocht|sold\s+out)\b/i;
 const SELECTION_REQUEST_PATTERN =
   /\b(poleć\w*|rekomend\w*|wybierz\w*|najlepsz\w*|najmocniejsz\w*|model\w*|ranking|rankingu|choice|recommend\w*|best|top)\b/i;
 const PRODUCT_MODEL_PATTERN =
@@ -411,13 +416,21 @@ const extractPurchasePrice = (text: string): string | undefined => {
 const hasPurchasePriceEvidence = (text: string): boolean =>
   Boolean(extractPurchasePrice(text));
 
+const hasConfirmedAvailabilityEvidence = (
+  text: string,
+  subject: ResearchSubject,
+): boolean =>
+  sourceMatchesResearchSubject(text, subject) &&
+  !NEGATIVE_AVAILABILITY_PATTERN.test(text) &&
+  EXPLICIT_AVAILABILITY_PATTERN.test(text);
+
 const MARKET_DEFINITIONS: MarketDefinition[] = [
   {
     key: "poland",
     label: "Poland",
     shortCode: "PL",
     queryTerms: ["Poland", "Polish"],
-    requestPattern: /\b(polsk\w*|polsc\w*|poland|polish|pln|pl)\b/i,
+    requestPattern: /\b(polsk\w*|polsc\w*|poland|polish)\b/i,
     evidencePattern:
       /\b(polsk\w*|polsc\w*|poland|polish|pln|zł|zl)\b|(?:^|[./-])pl(?:[./-]|$)/i,
   },
@@ -426,7 +439,7 @@ const MARKET_DEFINITIONS: MarketDefinition[] = [
     label: "Netherlands",
     shortCode: "NL",
     queryTerms: ["Netherlands", "Dutch"],
-    requestPattern: /\b(holandi\w*|netherlands|dutch|nederland\w*|nl)\b/i,
+    requestPattern: /\b(holandi\w*|netherlands|dutch|nederland\w*)\b/i,
     evidencePattern:
       /\b(holandi\w*|netherlands|dutch|nederland\w*)\b|(?:^|[./-])nl(?:[./-]|$)/i,
   },
@@ -435,7 +448,7 @@ const MARKET_DEFINITIONS: MarketDefinition[] = [
     label: "Germany",
     shortCode: "DE",
     queryTerms: ["Germany", "German"],
-    requestPattern: /\b(niemc\w*|germany|german|de)\b/i,
+    requestPattern: /\b(niemc\w*|germany|german)\b/i,
     evidencePattern:
       /\b(niemc\w*|germany|german)\b|(?:^|[./-])de(?:[./-]|$)/i,
   },
@@ -444,7 +457,7 @@ const MARKET_DEFINITIONS: MarketDefinition[] = [
     label: "France",
     shortCode: "FR",
     queryTerms: ["France", "French"],
-    requestPattern: /\b(franc\w*|france|french|fr)\b/i,
+    requestPattern: /\b(franc\w*|france|french)\b/i,
     evidencePattern:
       /\b(franc\w*|france|french)\b|(?:^|[./-])fr(?:[./-]|$)/i,
   },
@@ -722,7 +735,8 @@ const requestedResearchSlots = (
   request: string,
 ): ResearchSlotDefinition[] => {
   const explicitMarkets = MARKET_DEFINITIONS.filter((market) =>
-    market.requestPattern.test(request),
+    market.requestPattern.test(request) ||
+    new RegExp(`\\b${market.shortCode}\\b`).test(request),
   );
   const pricingRequested = RESEARCH_FOCUSES.some(
     (focus) => focus.id === "pricing" && focus.requestPattern?.test(request),
@@ -734,9 +748,13 @@ const requestedResearchSlots = (
     /\b(rynk\w*|region\w*|market|country|countries|kraju|krajach|lokalizac\w*)\b/i.test(
       request,
     );
+  const marketProductDefaults =
+    explicitMarkets.length > 0 && PRODUCT_MODEL_PATTERN.test(request);
   const hasMarketSpecificRequirements =
     explicitMarkets.length > 0 &&
-    (pricingRequested || availabilityRequested);
+    (pricingRequested ||
+      availabilityRequested ||
+      marketProductDefaults);
   const slots = RESEARCH_FOCUSES.filter(
     (focus) =>
       focus.kind === "EVIDENCE_REQUIREMENT" &&
@@ -758,6 +776,18 @@ const requestedResearchSlots = (
         );
       }
       if (availabilityRequested) {
+        slots.push(
+          MARKET_DETAIL_SLOTS.find(
+            (slot) => slot.id === `availability:${market.key}`,
+          )!,
+        );
+      }
+      if (marketProductDefaults && !pricingRequested && !availabilityRequested) {
+        slots.push(
+          MARKET_DETAIL_SLOTS.find(
+            (slot) => slot.id === `pricing:${market.key}`,
+          )!,
+        );
         slots.push(
           MARKET_DETAIL_SLOTS.find(
             (slot) => slot.id === `availability:${market.key}`,
@@ -863,7 +893,13 @@ const buildResearchState = (
               usefulFetchedResult(step) &&
               ((slot.id === "pricing" || slot.id.startsWith("pricing:"))
                 ? hasPurchasePriceEvidence(fetchedText(step.result))
-                : slot.evidencePattern.test(fetchedText(step.result))) &&
+                : slot.id === "availability" ||
+                    slot.id.startsWith("availability:")
+                  ? hasConfirmedAvailabilityEvidence(
+                      fetchedText(step.result),
+                      researchSubject(context),
+                    )
+                  : slot.evidencePattern.test(fetchedText(step.result))) &&
               (!slot.market ||
                 slot.market.evidencePattern.test(
                   evidenceTextForStep(step, context.stepResults, slot.market),
@@ -1318,6 +1354,7 @@ const nextResearchQueryForAnySlot = (
 export const nextAutonomousResearchQuery = (
   context: ModelDecisionContext,
 ): string | undefined => {
+  if (exactUrlSourceConstraint(context.originalRequest)) return undefined;
   const state = evaluateResearchState(context);
   if (
     state.stopReason &&
@@ -1505,6 +1542,13 @@ export const nextAutonomousResearchFetchUrl = (
 ): string | undefined => {
   const state = evaluateResearchState(context);
   if (state.totalActions >= MAX_RESEARCH_ACTIONS) return undefined;
+  const exactSource = exactUrlSourceConstraint(context.originalRequest);
+  if (exactSource) {
+    const exactUrl = canonicalSourceUrl(exactSource.url);
+    return uniqueFetchedUrls(context.stepResults).has(exactUrl)
+      ? undefined
+      : exactSource.url;
+  }
   for (const slot of fetchableResearchSlots(state)) {
     const source = nextUnfetchedWebSource(context, slot);
     if (source) return source;
@@ -1557,6 +1601,7 @@ const validateResearchSearchQuery = (
   context: ModelDecisionContext,
   rawQuery: string,
 ): boolean => {
+  if (exactUrlSourceConstraint(context.originalRequest)) return false;
   const subject = researchSubject(context);
   const state = evaluateResearchState(context);
   return availableResearchSlots(state).some((slot) => {
@@ -1578,6 +1623,15 @@ const validateResearchFetchUrl = (
   context: ModelDecisionContext,
   url: string,
 ): boolean => {
+  const exactSource = exactUrlSourceConstraint(context.originalRequest);
+  if (exactSource) {
+    return (
+      canonicalSourceUrl(url) === canonicalSourceUrl(exactSource.url) &&
+      !uniqueFetchedUrls(context.stepResults).has(
+        canonicalSourceUrl(exactSource.url),
+      )
+    );
+  }
   const sourceMatch = researchSourceForUrl(context, url);
   if (!sourceMatch) return false;
   const sourceText = resultText(sourceMatch.source);
@@ -1654,6 +1708,21 @@ const deterministicDecision = (
   const webFetchSteps = context.stepResults.filter(
     (step) => step.toolName === "web.fetch",
   );
+  const exactSource = exactUrlSourceConstraint(context.originalRequest);
+  if (
+    exactSource &&
+    !uniqueFetchedUrls(context.stepResults).has(
+      canonicalSourceUrl(exactSource.url),
+    )
+  ) {
+    return {
+      decision: "tool_call",
+      tool: "web.fetch",
+      input: { url: exactSource.url },
+      reason: "Pobieram wyłącznie jawnie wskazane źródło.",
+      next: "continue",
+    };
+  }
   if (isWebResearchRequest(context.originalRequest) && webSearchSteps.length === 0) {
     const initialState = evaluateResearchState(context);
     const initialQuery = nextResearchQueryForAnySlot(context, initialState)?.query;

@@ -13,6 +13,7 @@ import {
   evaluateResearchState,
   generateTaskSynthesis,
   nextAutonomousResearchFetchUrl,
+  nextAutonomousResearchQuery,
   setModelDecisionProviderForTests,
 } from "../ai/provider";
 import type { ModelDecisionContext } from "../ai/provider";
@@ -202,6 +203,112 @@ test("generic current product research starts with search and can choose a sourc
   for (const step of result.steps) {
     actionKeys.push(`plan:${result.planId}:step:${step.id}`);
   }
+});
+
+test("EXACT_URL constraint plans only the provided fetch and stops source expansion", () => {
+  const exactUrl =
+    "https://www.samsung.com/nl/smartphones/galaxy-s26-ultra/buy/";
+  const request =
+    `Sprawdź cenę i dostępność Samsung Galaxy S26 Ultra 512 GB w Nederland na ${exactUrl}. ` +
+    "Nie używaj web.search i nie używaj innych źródeł.";
+  const draft = createPlanDraft(request, memory);
+  const researchSteps = draft.steps.filter(
+    (step) => step.toolName === "web.search" || step.toolName === "web.fetch",
+  );
+  assert.deepEqual(
+    researchSteps.map((step) => [step.toolName, step.input]),
+    [["web.fetch", { kind: "literal", value: { url: exactUrl } }]],
+  );
+
+  const context: ModelDecisionContext = {
+    originalRequest: request,
+    plan: [],
+    memory,
+    stepResults: [],
+  };
+  assert.equal(nextAutonomousResearchQuery(context), undefined);
+  assert.equal(nextAutonomousResearchFetchUrl(context), exactUrl);
+  const afterExactFetch: ModelDecisionContext = {
+    ...context,
+    stepResults: [
+      {
+        sequence: 1,
+        toolName: "web.fetch",
+        input: { url: exactUrl },
+        result: {
+          url: exactUrl,
+          title: "Samsung Galaxy S26 Ultra",
+          text:
+            "Samsung Galaxy S26 Ultra 512 GB. " +
+            "No price or availability information is shown.",
+        },
+      },
+    ],
+  };
+  assert.equal(nextAutonomousResearchQuery(afterExactFetch), undefined);
+  assert.equal(nextAutonomousResearchFetchUrl(afterExactFetch), undefined);
+  const partialState = evaluateResearchState(afterExactFetch);
+  assert.ok(partialState.slots.some((slot) => slot.status === "PARTIAL"));
+});
+
+const makeAvailabilityContext = (text: string): ModelDecisionContext => ({
+  originalRequest:
+    "Sprawdź cenę i dostępność Samsung Galaxy S26 Ultra 512 GB w Nederland.",
+  plan: [],
+  memory,
+  stepResults: [
+    {
+      sequence: 1,
+      toolName: "web.fetch",
+      input: {
+        url: "https://www.samsung.com/nl/smartphones/galaxy-s26-ultra/buy/",
+      },
+      result: {
+        url: "https://www.samsung.com/nl/smartphones/galaxy-s26-ultra/buy/",
+        title: "Samsung Galaxy S26 Ultra 512 GB",
+        text,
+      },
+    },
+  ],
+});
+
+test("availability ambiguity is not confirmed by a generic purchase control", () => {
+  const state = evaluateResearchState(
+    makeAvailabilityContext(
+      "Samsung Galaxy S26 Ultra 512 GB｜12 GB RAM. Kopen. " +
+        "Purchase Option. Combinatie niet beschikbaar.",
+    ),
+  );
+  assert.notEqual(
+    state.slots.find((slot) => slot.id === "availability:netherlands")?.status,
+    "CONFIRMED",
+  );
+});
+
+test("availability is confirmed only by an explicit signal for the requested variant", () => {
+  const state = evaluateResearchState(
+    makeAvailabilityContext(
+      "Samsung Galaxy S26 Ultra 512 GB. Direct beschikbaar. Nu kopen.",
+    ),
+  );
+  assert.equal(
+    state.slots.find((slot) => slot.id === "availability:netherlands")?.status,
+    "CONFIRMED",
+  );
+});
+
+test("market-specific slots are scoped to the market named by the goal", () => {
+  const state = evaluateResearchState({
+    originalRequest: "Samsung Galaxy S26 Ultra 512 GB in Nederland",
+    plan: [],
+    memory,
+    stepResults: [],
+  });
+  const slotIds = state.slots.map((slot) => slot.id);
+  assert.ok(slotIds.includes("pricing:netherlands"));
+  assert.ok(slotIds.includes("availability:netherlands"));
+  assert.equal(slotIds.includes("pricing:germany"), false);
+  assert.equal(slotIds.includes("availability:germany"), false);
 });
 
 test("no-model fallback continues research across multiple real sources", async () => {

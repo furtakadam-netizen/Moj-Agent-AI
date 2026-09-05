@@ -4,6 +4,7 @@ import type {
 } from "@workspace/api-zod";
 import { parseFlightRequest } from "../travel/parser";
 import { getRegisteredTool } from "../tools/tool-registry";
+import { exactUrlSourceConstraint } from "./research-source-constraint";
 
 export type PlanInputExpression =
   | { kind: "literal"; value: unknown }
@@ -36,6 +37,7 @@ export function toWebSearchQuery(request: string): string {
 }
 
 export function isWebResearchRequest(request: string): boolean {
+  if (exactUrlSourceConstraint(request)) return true;
   const normalizedRequest = request.normalize("NFD").replace(/\p{M}/gu, "");
   const asksToResearch =
     /\b(znajd\w*|znalezien\w*|wyszuk\w*|sprawdz\w*|porown\w*|research|find|search|compare|look up)\b/i.test(
@@ -76,6 +78,31 @@ export function createPlanDraft(
   }
 
   if (isWebResearchRequest(originalRequest)) {
+    const sourceConstraint = exactUrlSourceConstraint(originalRequest);
+    if (sourceConstraint) {
+      return {
+        version: 1,
+        steps: [
+          {
+            sequence: 1,
+            stepType: "tool",
+            toolName: "web.fetch",
+            input: {
+              kind: "literal",
+              value: { url: sourceConstraint.url },
+            },
+            dependencies: [],
+          },
+          {
+            sequence: 2,
+            stepType: "tool",
+            toolName: RESEARCH_CONTINUATION_TOOL,
+            input: { kind: "literal", value: {} },
+            dependencies: [1],
+          },
+        ],
+      };
+    }
     return {
       version: 1,
       steps: [
