@@ -9,6 +9,12 @@ import {
   ModelGateway,
   type ModelGatewayRequest,
 } from "../ai/model-gateway";
+import {
+  createDefaultModelProviderRegistry,
+  MultiModelGateway,
+  type MultiModelConsultRequest,
+  type MultiModelConsultResult,
+} from "../ai/multi-model-gateway";
 import { CapabilityRegistry } from "./capability-registry";
 import type {
   CapabilityContext,
@@ -185,6 +191,14 @@ type ModelConsultCapabilityInput = {
   request: ModelGatewayRequest<unknown>;
 };
 
+type MultiModelConsultCapabilityInput = {
+  request: MultiModelConsultRequest;
+};
+
+const defaultMultiModelGateway = new MultiModelGateway(
+  createDefaultModelProviderRegistry(),
+);
+
 export const modelConsultCapability: CapabilityDefinition<
   ModelConsultCapabilityInput,
   CapabilityResult<unknown>
@@ -217,6 +231,25 @@ export const modelConsultCapability: CapabilityDefinition<
   },
 };
 
+export const modelConsultManyCapability: CapabilityDefinition<
+  MultiModelConsultCapabilityInput,
+  CapabilityResult<MultiModelConsultResult>
+> = {
+  name: "model.consultMany",
+  description:
+    "Wysyła tę samą konsultację niezależnie do wielu skonfigurowanych providerów modeli.",
+  risk: "medium",
+  async isUsable() {
+    return true;
+  },
+  async execute(input) {
+    return {
+      status: "completed",
+      output: await defaultMultiModelGateway.consult(input.request),
+    };
+  },
+};
+
 export const createDefaultCapabilityRegistry = () => {
   const registry = new CapabilityRegistry();
   registry.register(webSearchCapability as CapabilityDefinition<unknown, unknown>);
@@ -229,6 +262,9 @@ export const createDefaultCapabilityRegistry = () => {
   }
   registry.register(
     modelConsultCapability as CapabilityDefinition<unknown, unknown>,
+  );
+  registry.register(
+    modelConsultManyCapability as CapabilityDefinition<unknown, unknown>,
   );
   return registry;
 };

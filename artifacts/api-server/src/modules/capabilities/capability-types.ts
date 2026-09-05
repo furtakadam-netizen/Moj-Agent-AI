@@ -88,6 +88,7 @@ export type CapabilityName =
   | "web.search"
   | "web.fetch"
   | "human.action"
+  | "model.consultMany"
   | "model.consult"
   | "local.echo"
   | "local.system_info"

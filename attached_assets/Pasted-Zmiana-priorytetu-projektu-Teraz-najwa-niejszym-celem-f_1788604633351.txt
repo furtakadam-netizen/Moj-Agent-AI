@@ -1,0 +1,265 @@
+Zmiana priorytetu projektu.
+
+Teraz najważniejszym celem funkcjonalnym jest usunięcie człowieka z roli ręcznego routera między modelami AI.
+
+PRIMARY AGENT ma dostać pierwszą realną wersję:
+
+model.consultMany
+
+Docelowy minimalny flow:
+
+USER
+→ PRIMARY AGENT
+→ ONE PROMPT
+→ model.consultMany
+→ multiple configured model providers
+→ independent responses
+→ results returned to PRIMARY AGENT/user.
+
+Na tym etapie NIE buduj jeszcze zaawansowanej automatycznej syntezy.
+
+Najpierw chcemy udowodnić jedną konkretną capability:
+
+użytkownik wpisuje jeden prompt, a system sam wysyła go do wielu skonfigurowanych modeli i zbiera ich odpowiedzi.
+
+1. Wykorzystaj istniejący kod
+
+Masz już:
+
+* ModelGateway
+* ExternalModelProvider
+* model.consult
+* CapabilityRegistry
+* CapabilityRouter
+* ExecutionResult
+* ConfiguredOpenAIExternalModelProvider
+
+Nie twórz drugiego niezależnego subsystemu.
+
+Nie refaktoruj teraz generateModelDecision.
+
+Główna ścieżka PRIMARY AGENT może na razie pozostać:
+
+executeModelDecisionAction → generateModelDecision
+
+model.consultMany ma być specialist capability obok niej.
+
+2. Dodaj minimalne kontrakty
+
+Dodaj coś w rodzaju:
+
+type MultiModelConsultRequest = {
+  task: string;
+  context?: unknown;
+  constraints?: string[];
+  responseContract?: string;
+  evidence?: unknown;
+  providers?: string[];
+  budget?: {
+    timeoutMs?: number;
+    maxTokens?: number;
+    maxProviders?: number;
+  };
+};
+
+oraz wynik:
+
+type MultiModelConsultProviderResult = {
+  providerId: string;
+  model?: string;
+  status: "completed" | "failed" | "unavailable";
+  output?: unknown;
+  error?: string;
+  retryable?: boolean;
+  startedAt?: string;
+  completedAt?: string;
+};
+
+i:
+
+type MultiModelConsultResult = {
+  status: "completed" | "partial" | "failed";
+  results: MultiModelConsultProviderResult[];
+};
+
+Dostosuj nazwy do istniejących conventions projektu.
+
+3. Provider registry
+
+Obecnie ModelGateway dostaje jeden:
+
+ExternalModelProvider.
+
+Dodaj minimalny sposób rejestracji providerów modelowych pod stabilnym providerId.
+
+Przykładowo:
+
+openai
+claude
+gemini
+grok
+
+Nie musisz implementować wszystkich providerów w tym zadaniu, jeśli brakuje credentials/API.
+
+Architektura ma jednak pozwalać na:
+
+providers.get("openai")
+providers.get("claude")
+providers.get("gemini")
+providers.get("grok")
+
+bez osobnych subsystemów.
+
+4. Fan-out
+
+Dodaj minimalny komponent odpowiedzialny za:
+
+one request → N ExternalModelProviders.
+
+Może to być rozszerzenie ModelGateway albo mały MultiModelGateway, jeśli dzięki temu kod pozostanie prostszy.
+
+Wykonuj provider calls niezależnie.
+
+Preferuj równoległe wykonanie.
+
+Awaria jednego providera NIE może anulować poprawnych wyników pozostałych.
+
+Przykład:
+
+4 requested
+→ Claude completed
+→ Gemini completed
+→ Grok timeout
+→ OpenAI unavailable
+
+wynik:
+
+status: partial
+
+oraz wszystkie 4 indywidualne rezultaty.
+
+5. Ten sam prompt
+
+Każdy provider w danej rundzie musi otrzymać ten sam:
+
+* task/master prompt;
+* context;
+* constraints;
+* response contract.
+
+Modele NIE dostają odpowiedzi pozostałych modeli.
+
+Na tym etapie chcemy niezależnych konsultacji.
+
+6. Capability
+
+Zarejestruj osobną capability:
+
+model.consultMany
+
+Nie zastępuj model.consult.
+
+Semantyka:
+
+model.consult
+→ jeden provider / jedna konsultacja
+
+model.consultMany
+→ wielu providerów / jedna niezależna runda konsultacyjna.
+
+Capability ma być routowalna przez istniejący CapabilityRouter.
+
+7. Minimalne podłączenie runtime
+
+Podłącz model.consultMany w najmniejszym możliwym miejscu tak, aby system rzeczywiście mógł ją wykonać.
+
+Nie przebudowuj całego orchestratora.
+
+Jeżeli obecny PRIMARY AGENT nie może jeszcze wybrać capability spoza Tool Registry, dodaj najmniejszy adapter/entry point potrzebny do realnego wywołania.
+
+Chcemy faktyczny flow, nie tylko martwy registry entry.
+
+8. Pierwszy użyteczny interfejs
+
+Jeżeli najtańsze implementacyjnie będzie dodanie prostego endpointu/API albo małej funkcji runtime, która przyjmie:
+
+prompt + providerIds
+
+i zwróci:
+
+responses grouped by provider
+
+zrób to.
+
+Nie rozbudowuj UI ponad minimum.
+
+Najpierw capability backendowa ma działać.
+
+9. Credentials
+
+Nie wymyślaj kluczy.
+
+Dla każdego providera:
+
+* skonfigurowany → usable;
+* brak credential → unavailable.
+
+Fail closed.
+
+Nie loguj sekretów.
+
+10. Czego teraz NIE robić
+
+Nie implementuj:
+
+* Capability Health;
+* Capability Acquisition;
+* Memory Router;
+* Agent Lessons;
+* MCP;
+* A2A;
+* browser automation do stron Claude/Grok/Gemini;
+* swarm;
+* subagents;
+* pełnej automatycznej syntezy;
+* refactoru całej warstwy PRIMARY AGENT;
+* Android;
+* Local Agent;
+* zmian research flow.
+
+Nie wykonuj szerokiego audytu repo.
+
+11. Minimalna weryfikacja
+
+Wykonaj tylko focused deterministic tests dla:
+
+A. 2 providerów → 2 successes
+B. success + unavailable → partial
+C. success + timeout/failure → partial
+D. all unavailable → failed
+E. ten sam request trafia do wszystkich providerów
+F. odpowiedź jednego modelu nigdy nie jest przekazywana jako input do drugiego.
+
+Nie uruchamiaj pełnych suites ani E2E.
+
+12. Raport
+
+Po implementacji podaj krótko:
+
+1. zmienione pliki;
+2. nowy flow;
+3. jak rejestrowane są providery;
+4. jak dodać kolejny provider;
+5. jak wywołać model.consultMany;
+6. jakie providery są faktycznie skonfigurowane teraz;
+7. czego jeszcze brakuje, aby użytkownik mógł przestać ręcznie kopiować prompty.
+
+Na końcu obowiązkowo:
+
+NEW CAPABILITY:
+
+PRIMARY AGENT potrafi wysłać jedno zapytanie do wielu niezależnych modeli AI i zebrać ich odpowiedzi bez ręcznego kopiowania promptu przez użytkownika.
+
+Najważniejszy warunek:
+
+najpierw działająca capability, potem architektoniczne ulepszanie.

@@ -11,6 +11,7 @@ const webAccessOutput = `${cacheDirectory}/moj-agent-ai-web-access.test.cjs`;
 const localAgentOutput = `${cacheDirectory}/moj-agent-ai-reference-client.mjs`;
 const localAgentTestOutput = `${cacheDirectory}/moj-agent-ai-local-agent.test.cjs`;
 const capabilityTestOutput = `${cacheDirectory}/moj-agent-ai-capability.test.cjs`;
+const multiModelTestOutput = `${cacheDirectory}/moj-agent-ai-multi-model.test.cjs`;
 const restartHelperOutput = `${cacheDirectory}/restart-helper.cjs`;
 mkdirSync(cacheDirectory, { recursive: true });
 
@@ -75,6 +76,16 @@ await build({
 });
 
 await build({
+  entryPoints: ["src/modules/ai/multi-model-gateway.test.ts"],
+  outfile: multiModelTestOutput,
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  sourcemap: "inline",
+  alias: { "@workspace/db": dbEntry },
+});
+
+await build({
   entryPoints: ["test-support/restart-helper.ts"],
   outfile: restartHelperOutput,
   bundle: true,
@@ -91,6 +102,7 @@ const testFiles = process.env.LOCAL_ONLY
       webAccessOutput,
       localAgentTestOutput,
       capabilityTestOutput,
+      multiModelTestOutput,
     ];
 const testEnv = { ...process.env };
 delete testEnv.OPENAI_API_KEY;

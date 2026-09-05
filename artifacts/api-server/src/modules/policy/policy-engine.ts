@@ -28,6 +28,7 @@ const ACTION_POLICIES: Readonly<Record<string, PolicyDecision>> = {
   "local.notification": "allow",
   "plan.synthesis": "allow",
   "plan.decision": "allow",
+  "model.consultMany": "allow",
   "plan.human.review": "allow",
   "plan.human.action": "allow",
   "human.decision": "allow",
