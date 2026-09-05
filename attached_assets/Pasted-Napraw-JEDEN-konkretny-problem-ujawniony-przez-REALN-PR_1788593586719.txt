@@ -1,0 +1,208 @@
+Napraw JEDEN konkretny problem ujawniony przez REALNĄ PRÓBĘ 13.
+
+Nie wracaj do regresu próby 12 — ten został już naprawiony.
+
+REALNY WYNIK PRÓBY 13
+
+Cel był prosty:
+
+Samsung Galaxy S26 Ultra 512 GB → cena i dostępność w Holandii
+
+Research zakończył się:
+
+PARTIAL_RESEARCH_RESULT
+research actions = 4
+stagnation = 2
+
+ResearchState:
+
+PARTIAL:
+
+* candidate_evidence
+* price@NL
+* availability@NL
+* sources
+
+MISSING:
+
+* none
+
+Kluczowy problem:
+
+wykonano 4× web.search i 0× web.fetch.
+
+Agent wielokrotnie dostawał podobne wyniki Samsung NL, ale zamiast wejść w istniejące źródło i wydobyć evidence, ponawiał search.
+
+CEL
+
+Napraw przejście:
+
+SEARCH → FETCH
+
+Dla:
+
+MISSING = 0
+PARTIAL > 0
+
+jeżeli istnieje relevant + unfetched source:
+
+następna akcja powinna preferować:
+
+web.fetch
+
+przed kolejnym web.search.
+
+SPRAWDŹ DOKŁADNĄ PRZYCZYNĘ
+
+Ustal:
+
+1. dlaczego nextUnfetchedWebSource() nie wybrało żadnego źródła w próbie 13;
+2. czy source relevance było zbyt restrykcyjne;
+3. czy PARTIAL slot nie uruchamiał fetch preference;
+4. czy fallback decision ordering wybierał search wcześniej niż fetch;
+5. czy repeated URLs były traktowane jako nowe źródła;
+6. czy category/listing source było odrzucane tylko dlatego, że nie zawierało jeszcze pełnego evidence.
+
+WAŻNA ZASADA
+
+Rozdziel:
+
+EVIDENCE SOURCE
+
+od:
+
+NAVIGATION SOURCE
+
+Category/listing może NIE potwierdzać candidate_evidence, ale nadal może być sensownym źródłem do fetch, żeby odkryć:
+
+* konkretny product URL;
+* cenę;
+* availability;
+* wariant 512 GB.
+
+Nie wymagaj, aby sam search snippet zawierał komplet evidence przed fetch.
+
+RANKING DO FETCH
+
+Preferuj:
+
+1. concrete candidate product page;
+2. official buy/product page;
+3. retailer product page;
+4. relevant Samsung/category/listing;
+5. dopiero słabsze źródła.
+
+Wikipedia/account/store-finder mają niski priorytet.
+
+DEDUP
+
+Jeżeli kolejny search zwraca te same canonical URLs:
+
+* nie zwiększaj unique source count;
+* nie traktuj tego jako progress;
+* nie resetuj stagnation tylko dlatego, że search się wykonał.
+
+STAGNATION
+
+Nie kończ przez stagnation, jeśli istnieje:
+
+relevant + unfetched source
+
+dla PARTIAL requirement.
+
+To nadal jest realna autonomiczna akcja.
+
+Nie zmieniaj threshold 2.
+
+FOCUSED TEST
+
+Wykonaj jeden deterministyczny test bez internetu.
+
+Stan:
+
+* candidate_evidence PARTIAL
+* price@NL PARTIAL
+* availability@NL PARTIAL
+* sources PARTIAL
+* MISSING none
+
+Search results:
+
+A. Samsung NL category
+B. Samsung NL concrete product/buy page
+C. MediaMarkt relevant Samsung product
+D. Wikipedia
+
+Żaden nie był fetched.
+
+Oczekiwane:
+
+next action = web.fetch
+
+Ranking:
+
+B > C > A > D
+
+Następnie oznacz B jako fetched.
+
+Druga decyzja:
+
+* nie może fetchować B ponownie;
+* ma wybrać kolejny sensowny relevant source albo targeted search.
+
+REPEATED SEARCH TEST
+
+Podaj drugi search z tymi samymi canonical URLs.
+
+Sprawdź:
+
+* brak wzrostu unique sources;
+* brak fałszywego progress;
+* brak resetu stagnation.
+
+NIE WYKONUJ
+
+* live web;
+* próby 14;
+* pełnego suite;
+* szerokiego audytu.
+
+NIE RUSZAJ
+
+Zachowaj bez zmian:
+
+* Subject-Preserving Query;
+* fallback subject guard;
+* source relevance;
+* Market-Bound Evidence;
+* candidate_evidence;
+* Synthesis Gate;
+* Human Gateway.
+
+Budżety pozostają:
+
+8 / 3 / 2
+
+RAPORT
+
+Podaj:
+
+1. dlaczego próba 13 zrobiła 4× search i 0× fetch;
+2. dokładną funkcję/warunek odpowiedzialny;
+3. dlaczego istniejące Samsung NL sources nie zostały wybrane;
+4. jak teraz działa Search → Fetch Transition;
+5. jak działa PARTIAL bez MISSING;
+6. jak rozróżniasz navigation source od evidence source;
+7. ranking fetch;
+8. czy repeated URLs są deduplikowane;
+9. czy repeated results mogą jeszcze udawać progress;
+10. czy stagnation może zakończyć research przy istniejącym relevant unfetched source;
+11. wynik focused testu;
+12. wynik repeated-search testu;
+13. jakie pliki zmieniłeś;
+14. czy poprzednie subject guards pozostały bez zmian;
+15. czy Synthesis Gate pozostał bez zmian;
+16. czy budżety nadal wynoszą 8/3/2;
+17. czy możemy wykonać prostą próbę 14.
+
+Po raporcie STOP.
